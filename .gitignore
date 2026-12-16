@@ -1,0 +1,24 @@
+# Only project sources may enter the repository.
+*
+!/.gitignore
+!/.dockerignore
+!/.env.example
+!/AGENTS.md
+!/README.md
+!/PROJE_PLANI.md
+!/Dockerfile
+!/compose.yaml
+!/compose.local.yaml
+!/requirements.txt
+!/docs/
+!/docs/*.md
+!/kasapg/
+!/kasapg/*.py
+!/kasapg/static/
+!/kasapg/static/*.js
+!/kasapg/static/*.css
+!/kasapg/static/*.html
+!/kasapg/static/*.svg
+!/tests/
+!/tests/*.py
+!/tests/compose.yaml

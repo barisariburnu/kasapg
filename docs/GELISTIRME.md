@@ -1,0 +1,42 @@
+# KasaPG geliştirme ve teslim kontrolü
+
+## Yerel geliştirme
+
+Python 3.13 veya daha yeni bir sürümle izole sanal ortamı depo dışında oluşturun. Etkinleştirdikten sonra proje kökünden çalışın. Python ile yerel çalıştırma için PostgreSQL 16 istemci araçlarının zstd desteğiyle PATH üzerinde bulunması gerekir. Docker imajı bu araçları içerir.
+
+```sh
+python -m pip install -r requirements.txt
+python -B -m unittest discover -s tests -v
+node --check kasapg/static/app.js
+node --check kasapg/static/profiles.js
+docker compose --env-file .env.example -f compose.yaml config --quiet
+docker compose --env-file .env.example -f compose.yaml -f compose.local.yaml config --quiet
+python tests/run_integration.py
+```
+
+Birim testleri geçici anahtar ve veri üretir. Entegrasyon testi Docker gerektirir. Rastgele bir Compose proje adı ve test parolalarıyla iki geçici PostgreSQL 16 + PostGIS sunucusu başlatır. Ağ içe kapalıdır. Test istemcisi sentetik bir arşiv üretir. Aktarım sonunda sadece bu test projesine ait kaynaklar kaldırılır. Başarısızlık durumunda ilk başarısız aşamayı düzeltin. Gerçek yedekleri veya özel ortam dosyalarını teste bağlamayın.
+
+Web sunucusunu Docker dışında çalıştırırken `BACKUP_DIR`, `WORK_DIR`, `APP_PASSWORD_FILE` ve gerekiyorsa SSH ile hedef ayarlarını uygulama sürecine dışarıdan verin. Dizinleri birbirinden ve depodan ayrı tutun. Compose içindeki dosya yolları yerel süreçte otomatik eşlenmez.
+
+```sh
+python -B -m uvicorn kasapg.app:app --host 127.0.0.1 --port 8080 --no-access-log
+```
+
+## Değişikliğe göre doğrulama
+
+| Değişiklik | Ek kontrol |
+|---|---|
+| Kaynak ve şifreleme | Yerel ve SFTP örnekleri, eksik metadata, yanlış anahtar, bozuk parça, kaynağın değişmesi ve bağlantı reddi |
+| Profiller | Şifreli dosya ve PostgreSQL ile yeniden açma, parola gizliliği, hedef değişikliği, bağlı profili silme, aynı dosya adının farklı depolarda ayrılması, kaynağın varsayılan hedefi |
+| Katalog | Benzer adlar, Türkçe karakter, tanımsız veri girdisi ve TOC kimliği |
+| Geri yükleme | Mevcut ve yeni şema, tablo adı değiştirme, yalnızca yapı, doğru satır, sayaç, indeks, PostGIS, ad çakışması, hata sonrası hedef durumu |
+| Arayüz | Masaüstü ve mobil giriş, filtre, katalog ağacı, seçim, yapılandırılmamış hedef, geçmiş ve çıkış. Konsol hatası ve yatay taşma olmamalı. |
+| Dağıtım | İki Compose biçimini ayrı doğrula. Derleme bağlamında yalnızca gerekli kaynakların olduğunu kontrol et. |
+| Belgeler ve örnekler | Tüm bağlantılar açılmalı. Gerçek isim, arşiv adı, dizin, kimlik, adres, iç ağ bilgisi, olay zamanı, ekran görüntüsü ve gizli değer bulunmamalı. |
+
+## Paylaşım öncesi
+
+1. Git kullanılıyorsa `git status --short`, `git diff --check` ve `git diff --cached --name-only` ile kapsamı inceleyin. Yeni bir kaynak dosyası görünmüyorsa izin listelerini bilinçli güncelleyin. Daha önce izlenen dosyalar ignore kurallarından etkilenmez.
+2. Ham çalışma dizinini paylaşmayın. Sadece incelenmiş proje dosyalarını paketleyin. Özel ayarlar, test çıktıları, bağımlılıklar, günlükler, arşivler ve kullanıcıya ait yerel dosyalar paketin dışında kalır.
+3. Belgeleri ve test verilerini tümüyle sentetik tutun. Bir olayı anlatırken gerçek ortamdan alınan isimleri veya sayıları kullanmayın. Denetim sonuçlarında hassas değeri tekrar yazmayın.
+4. Test kapsamı ve başarısızlıkları açıkça bildirin. Bekleyen işler için [proje planına](../PROJE_PLANI.md), mevcut sınırlamalar için [README](../README.md) dosyasına bakın.

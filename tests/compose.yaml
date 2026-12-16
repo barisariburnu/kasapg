@@ -1,0 +1,29 @@
+name: kasapg-integration
+x-db: &db
+  image: postgis/postgis:16-3.5
+  environment:
+    POSTGRES_PASSWORD: ${TEST_PASSWORD:?Run tests/run_integration.py}
+  tmpfs:
+    - /var/lib/postgresql/data
+  healthcheck:
+    test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+services:
+  stage: *db
+  target: *db
+  verify:
+    build: ..
+    entrypoint: ["/opt/venv/bin/python", "-m", "integration"]
+    environment:
+      PYTHONPATH: /app:/tests
+      TEST_PASSWORD: ${TEST_PASSWORD:?Run tests/run_integration.py}
+    volumes:
+      - ./integration.py:/tests/integration.py:ro
+    depends_on:
+      stage: {condition: service_healthy}
+      target: {condition: service_healthy}
+networks:
+  default:
+    internal: true

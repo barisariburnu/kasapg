@@ -1,0 +1,275 @@
+"""PostgreSQL 16 pilot. Only trusted dumps, disposable staging DBs and new target objects."""
+import hashlib
+import os
+import re
+import secrets
+import subprocess
+from contextlib import contextmanager
+
+import psycopg
+from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict
+
+from .source import Problem
+
+SAFE = re.compile(r"[^\W\d][\w$]*\Z", re.UNICODE)
+OPTIONS = ["--no-owner", "--no-privileges", "--no-tablespaces"]
+LINE = re.compile(r"^(\d+); \d+ \d+ (.+)$")
+
+
+def run(tool, args, db=None):
+    env = {k: v for k, v in os.environ.items() if k.upper() in
+           {"PATH", "SYSTEMROOT", "TEMP", "TMP", "WINDIR", "HOME", "LANG", "LD_LIBRARY_PATH"}}
+    env.update(LC_ALL="C", PGCLIENTENCODING="UTF8", PGCONNECT_TIMEOUT="10")
+    if db:
+        for field in ("host", "port", "user", "password", "sslmode", "sslrootcert", "sslcert", "sslkey"):
+            if field in db:
+                env["PG" + field.upper()] = db[field]
+        args = ["--no-password", "--dbname", db["dbname"], *args]
+    try:
+        result = subprocess.run([tool, *args], env=env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                timeout=int(os.getenv("COMMAND_TIMEOUT", "3600")))
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise Problem(f"{tool} başlatılamadı veya zaman aşımına uğradı.") from exc
+    if result.returncode:
+        raise Problem(f"{tool} başarısız. Sürümü, yetkileri ve nesne bağımlılıklarını kontrol edin.")
+    return result.stdout.decode("utf-8", "replace")
+
+
+def inspect(path):
+    toc = run("pg_restore", ["--list", path])
+    if not re.search(r"^;\s+Format: CUSTOM\s*$", toc, re.M):
+        raise Problem("Yalnızca PostgreSQL CUSTOM arşivleri destekleniyor.")
+    fields = dict(re.findall(r"^; +([^:\n]+): (.*)$", toc, re.M))
+    schemas, tables, data, extensions = {}, {}, {}, []
+    unsupported = []
+    for line in toc.splitlines():
+        m = LINE.match(line)
+        if not m:
+            continue
+        key, text = m.groups()
+        parts = text.split()
+        if text.startswith("SCHEMA - "):
+            if len(parts) == 4:
+                schemas[parts[2]] = key
+            else:
+                unsupported.append(key)
+        elif text.startswith("EXTENSION - "):
+            extensions.append(parts[2])
+        elif text.startswith(("BLOB ", "BLOBS ", "LARGE OBJECT ", "POLICY ", "ROW SECURITY ", "MATERIALIZED VIEW ")):
+            unsupported.append(key)
+        elif text.startswith(("TABLE ", "FOREIGN TABLE ")):
+            isdata = text.startswith("TABLE DATA ")
+            if len(parts) != 4 + isdata or text.startswith(("TABLE ATTACH ", "FOREIGN TABLE ")):
+                unsupported.append(key)
+                continue
+            pair = tuple(parts[1+isdata:3+isdata])
+            group = data if isdata else tables
+            if pair in group:
+                raise Problem("Tablo kimliği belirsiz.")
+            group[pair] = key
+            schemas.setdefault(pair[0], "schema-" + pair[0])
+    entries = [dict(id=ident, name=s, tables=[
+        dict(id=tid, name=t, data_id=data.get((s, t)))
+        for (ns, t), tid in tables.items() if ns == s]) for s, ident in sorted(schemas.items())]
+    return dict(database=fields.get("dbname"), version=fields.get("Dumped from database version"),
+                dump_version=fields.get("Dumped by pg_dump version"), compression=fields.get("Compression"),
+                created=fields.get("Archive created at"), extensions=extensions, schemas=entries,
+                count=len(tables), data_count=len(data), unmatched=len(data.keys()-tables.keys()),
+                ambiguous=len(unsupported), fingerprint=hashlib.sha256(toc.encode()).hexdigest())
+
+
+def identifier(value):
+    if not SAFE.fullmatch(value) or len(value.encode()) > 63 or value.lower().startswith("pg_") or value.lower() == "information_schema":
+        raise Problem("Ad bir harf veya alt çizgiyle başlamalı, boşluk içermemeli ve 63 baytı aşmamalı.")
+    return value
+
+
+def profile(dsn):
+    db = conninfo_to_dict(dsn)
+    allowed = {"host", "port", "user", "password", "dbname", "sslmode", "sslrootcert", "sslcert", "sslkey"}
+    if db.keys() - allowed or not all(db.get(k) for k in ("host", "user", "dbname")):
+        raise Problem("Bağlantı profili eksik veya desteklenmeyen ayarlar içeriyor.")
+    identifier(db["dbname"])
+    return db
+
+
+def connect(db):
+    return psycopg.connect(**db, connect_timeout=10, autocommit=True)
+
+
+@contextmanager
+def stage(admin):
+    db = dict(admin, dbname="kasapg_" + secrets.token_hex(12))
+    ident = sql.Identifier(db["dbname"])
+    with connect(admin) as conn:
+        conn.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(ident))
+        try:
+            yield db
+        finally:
+            conn.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(ident))
+
+
+def precheck(db, schema, table):
+    with connect(db) as conn:
+        if conn.info.server_version // 10000 != 16:
+            raise Problem("Pilot hedefi PostgreSQL 16 olmalı.")
+        if conn.execute("SELECT rolsuper FROM pg_roles WHERE rolname=current_user").fetchone()[0]:
+            raise Problem("Hedef için süper kullanıcı kullanılamaz.")
+        exists = conn.execute("SELECT 1 FROM pg_namespace WHERE nspname=%s", (schema,)).fetchone()
+        if exists and not table:
+            raise Problem("Hedef şema zaten var. Yeni bir şema adı seçin.")
+        if exists and conn.execute("SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+                                   "WHERE n.nspname=%s AND c.relname=%s", (schema, table)).fetchone():
+            raise Problem("Hedef tablo zaten var. Yeni bir ad seçin.")
+        allowed = conn.execute("SELECT has_schema_privilege(%s,'CREATE')", (schema,)) if exists else \
+            conn.execute("SELECT has_database_privilege(current_database(),'CREATE')")
+        if not allowed.fetchone()[0]:
+            raise Problem("Hedefte oluşturma yetkisi yok.")
+        return bool(exists), [r[0] for r in conn.execute("SELECT extname FROM pg_extension")]
+
+
+def counts(conn, schema, names):
+    return {table: conn.execute(sql.SQL("SELECT count(*) FROM {}").format(
+        sql.Identifier(schema, table))).fetchone()[0] for table in names}
+
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def prepare(path, cat, params, work, stage_dsn, target_dsn):
+    schema = next((s for s in cat["schemas"] if s["id"] == params["schema_id"]), None)
+    if not schema or not (cat["version"] or "").startswith("16."):
+        raise Problem("Geçersiz seçim veya PostgreSQL 16 dışındaki kaynak.")
+    src, dst = identifier(schema["name"]), identifier(params["schema"])
+    table = next((t for t in schema["tables"] if t["id"] == params["table_id"]), None)
+    if params["table_id"] and not table:
+        raise Problem("Seçilen tablo bulunamadı.")
+    dest = identifier(params["table"]) if table else None
+    selected = [table] if table else schema["tables"]
+    if not selected or cat["ambiguous"]:
+        raise Problem("Boş şema veya belirsiz katalog girdileri. Otomatik aktarım durduruldu.")
+    if not params["structure"] and any(not t["data_id"] for t in selected):
+        raise Problem("Seçimde veri girdisi olmayan tablo var. Yalnızca yapı seçeneğini kullanın.")
+    target, admin = profile(target_dsn), profile(stage_dsn)
+    if (admin["host"], admin.get("port", "5432")) == (target["host"], target.get("port", "5432")):
+        raise Problem("Hazırlık ve hedef farklı PostgreSQL sunucularında olmalı.")
+    existing, installed = precheck(target, dst, dest)
+    args = ["--exit-on-error", *OPTIONS]
+    package = work / "approved.dump"
+    schema_filter = ["--schema", src, "--strict-names"]
+    ids = [t["data_id"] for t in selected]
+    gis = "postgis" in cat["extensions"]
+    if gis and "postgis" not in installed:
+        raise Problem("Bu pilotta PostGIS arşivleri için hedefte postgis etkin olmalı.")
+    if src in ("tiger", "tiger_data", "topology") or dst in ("tiger", "tiger_data", "topology"):
+        raise Problem("Eklenti şemaları desteklenmiyor.")
+    with stage(admin) as tmp:
+        with connect(tmp) as c:
+            if gis:
+                c.execute("CREATE EXTENSION postgis")
+            if src != "public":
+                c.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(src)))
+            run("pg_restore", [*args, *schema_filter, "--section=pre-data", path], tmp)
+            bad = c.execute("""
+                SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid
+                WHERE n.nspname=%s AND (c.relispartition OR c.relkind IN ('p','m','f') OR c.relrowsecurity)
+                """, (src,)).fetchone()
+            if bad:
+                raise Problem("Bölümlü tablo, yabancı tablo, RLS veya materyalize görünüm desteklenmiyor.")
+            if not params["structure"]:
+                listing = run("pg_restore", ["--list", path])
+                lines = []
+                owned = set(c.execute("""
+                    SELECT n.nspname, seq.relname FROM pg_class seq
+                    JOIN pg_namespace n ON n.oid=seq.relnamespace
+                    JOIN pg_depend d ON d.objid=seq.oid AND d.classid='pg_class'::regclass
+                    JOIN pg_class tab ON tab.oid=d.refobjid
+                    JOIN pg_namespace ns ON ns.oid=tab.relnamespace
+                    WHERE seq.relkind='S' AND ns.nspname=%s AND tab.relname=ANY(%s)
+                    AND d.deptype IN ('a','i')
+                    """, (src, [t["name"] for t in selected])).fetchall())
+                matched = set()
+                for line in listing.splitlines():
+                    m = LINE.match(line)
+                    if not m:
+                        continue
+                    if m[1] in ids:
+                        lines.append(line)
+                    elif m[2].startswith("SEQUENCE SET "):
+                        pair = tuple(m[2].split()[2:4])
+                        if pair in owned or (not table and pair[0] == src):
+                            matched.add(pair)
+                            lines.append(line)
+                if owned - matched:
+                    raise Problem("Sayaç değerleri eksik.")
+                selection = work / "data.list"
+                selection.write_text("\n".join(lines)+"\n", encoding="utf8")
+                run("pg_restore", [*args, "--data-only", "--use-list", selection, path], tmp)
+            # The pre-data pass already validated the schema. Tables may have no post-data.
+            run("pg_restore", [*args, "--schema", src, "--section=post-data", path], tmp)
+            if c.execute("SELECT 1 FROM pg_proc p JOIN pg_namespace n ON p.pronamespace=n.oid "
+                         "WHERE n.nspname=%s AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE "
+                         "d.classid='pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e')", (src,)).fetchone():
+                raise Problem("Şemadaki fonksiyonlar için bağımlılık incelemesi gerekiyor.")
+            if table:
+                old = identifier(table["name"])
+                if src != dst:
+                    if dst != "public":
+                        c.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(dst)))
+                    c.execute(sql.SQL("ALTER TABLE {} SET SCHEMA {}").format(sql.Identifier(src, old), sql.Identifier(dst)))
+                if old != dest:
+                    c.execute(sql.SQL("ALTER TABLE {} RENAME TO {}").format(sql.Identifier(dst, old), sql.Identifier(dest)))
+                scope = ["-t", sql.Identifier(dst, dest).as_string(c)]
+            else:
+                if src != dst:
+                    c.execute(sql.SQL("ALTER SCHEMA {} RENAME TO {}").format(sql.Identifier(src), sql.Identifier(dst)))
+                scope = ["-n", sql.Identifier(dst).as_string(c)]
+            names = [dest] if table else [t["name"] for t in selected]
+            expected = counts(c, dst, names)
+            run("pg_dump", ["-Fc", *OPTIONS, *scope, "--file", package], tmp)
+    manifest = inspect(package)
+    actual = {(s["name"], t["name"]) for s in manifest["schemas"] for t in s["tables"]}
+    if actual != {(dst, name) for name in names}:
+        raise Problem("Paket kapsamı seçimle eşleşmiyor.")
+    with stage(admin) as trial:
+        with connect(trial) as c:
+            if gis:
+                c.execute("CREATE EXTENSION postgis")
+            if table and dst != "public":
+                c.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(dst)))
+            run("pg_restore", [*args, "--single-transaction", package], trial)
+            if counts(c, dst, names) != expected:
+                raise Problem("Prova satır sayıları uyuşmuyor.")
+    script = work / "restore.sql"
+    run("pg_restore", [*OPTIONS, "--file", script, package])
+    return dict(rows=expected, existing=existing, schema=dst, table=dest,
+                database=target["dbname"], host=target["host"], sha256=digest(script))
+
+
+def apply(plan, work, target_dsn):
+    db = profile(target_dsn)
+    schema, table = plan["schema"], plan["table"]
+    script = work / "restore.sql"
+    if digest(script) != plan["sha256"] or (db["dbname"], db["host"]) != (plan["database"], plan["host"]):
+        raise Problem("Paket veya hedef değişti.")
+    exists, _ = precheck(db, schema, table)
+    if exists != plan["existing"]:
+        raise Problem("Hedef şema değişti.")
+    guards = work / "before.sql"
+    verify = work / "after.sql"
+    with connect(db) as c:
+        start = "SET LOCAL lock_timeout='10s'; SELECT pg_advisory_xact_lock(716248201);\n"
+        if table and not exists:
+            start += sql.SQL("CREATE SCHEMA {};\n").format(sql.Identifier(schema)).as_string(c)
+        guards.write_text(start, encoding="utf8")
+        verify.write_text("\n".join(sql.SQL("SELECT 1 / ((SELECT count(*) FROM {}) = {})::int;").format(
+            sql.Identifier(schema, name), sql.Literal(count)).as_string(c) for name, count in plan["rows"].items()), encoding="utf8")
+    try:
+        run("psql", ["-X", "--single-transaction", "-v", "ON_ERROR_STOP=1", "-f", guards,
+                     "-f", script, "-f", verify], db)
+    except Problem as exc:
+        raise Problem("Hedef işlemi doğrulanamadı. Yeniden denemeden önce hedefi kontrol edin.") from exc

@@ -1,0 +1,41 @@
+# KasaPG mimarisi
+
+## Kod haritası
+
+| Modül | Sorumluluk | Sınır |
+|---|---|---|
+| `kasapg/source.py` | Yerel dizin, SFTP, eşleştirme, anlık kopya ve şifre çözme | Kaynakta dosya oluşturmaz. Özel metadata dışarı çıkmaz. |
+| `kasapg/profiles.py` | Depolama, kaynak ve hedef profilleri, doğrulama, şifreli kayıt ve bağlantı testi | İstemciden serbest DSN almaz. Parolaları yalnızca sunucuda çözer. |
+| `kasapg/postgres.py` | TOC okuma, ad denetimi, hazırlık, prova, hedef işlemi | Bağlantı bilgisini tarayıcıdan kabul etmez. |
+| `kasapg/app.py` | Oturum, HTTP API, tarama zamanlaması, tek iş, onay ve geçmiş | Tek süreçte çalışır. Katalog ve onaylar bellektedir. |
+| `kasapg/static/` | Türkçe giriş, katalog, seçim, onay ve geçmiş | Dinamik veri textContent ile gösterilir. Simge dizeleri sabittir. |
+| `tests/` | Birim ve izole PostgreSQL testleri | Ortamdan gerçek bağlantı veya yedek alınmaz. |
+
+## Veri akışı
+
+1. `scan` her etkin depolama alanını ayrı tarar. Bir yedek ve yan dosyası tek kayıt olur. Dosya kimliği depolama kimliği ile göreli yolun özetidir. Kaynak profili, depolama ve yedek etiketi ikilisiyle eşleşir. Bir alanın hatası diğer alanların sonuçlarını silmez. Boyut, değiştirilme zamanı ve metadata özeti değişiklik kontrolünde kullanılır. Bunlar kaynak güvenilirliğinin kanıtı değildir.
+2. `archive` seçilen yerel açık arşivi listelerken yerinde okur. Uzak veya şifreli arşivi sınırlı bir geçici alanda hazırlar. AES-GCM parça doğrulaması başarısız olursa çıktı kullanılmaz. Kaynak dosyayı yerinde değiştiren bir üretici yerine atomik yayımlama tercih edilmelidir.
+3. `inspect` arşiv listesinden şema ve tablo kimliklerini, veri girdilerini ve tanım eşleşmelerini çıkarır. TOC metni belirsizse otomatik aktarım engellenir. Veri girdisinin varlığı satır sayısını kanıtlamaz.
+4. `prepare` seçimi tekrar kontrol eder. Hedefte yalnızca ön kontrol yapar. Hazırlık sunucusunda geçici veritabanı oluşturur, şema tanımlarını ve seçilen veriyi yükler, adları SQL tanımlayıcılarıyla eşler ve paket üretir. İkinci geçici veritabanındaki prova satır sayılarını karşılaştırır.
+5. `apply` tek kullanımlık plan ve paket özetini kontrol eder. Hedefte nesneleri tek işlemde oluşturur ve işlem kapanmadan satır sayılarını karşılaştırır. Bağlantı kaybında kesin başarı veya geri alma varsayılmaz.
+6. Geçici dizin iş bittiğinde veya plan süresi dolduğunda temizlenir. Yeni prova önceki planı geçersiz kılar. Kalıcı geçmişe seçilen nesneler, bağlantılar, paket özeti ve onay belirteci yazılmaz.
+
+## HTTP sözleşmesi
+
+| İstek | Sonuç |
+|---|---|
+| `GET /session`, `POST /login`, `POST /logout` | Oturum durumu, tek oturum açma veya kapatma |
+| `GET /api`, `POST /api/scan` | Katalog özeti, hedef adları veya tarama işi |
+| `POST /api/profiles` | Profil oluşturma veya mevcut kimlikle güncelleme. Önceki onayları iptal eder. |
+| `POST /api/profiles/test` | Hedefte oluşturma yetkisi olan şemalar veya depolama alanındaki gruplar |
+| `POST /api/profiles/{id}/delete` | İlişkisiz kaydı siler. Yedeklere ve hedef nesnelere dokunmaz. |
+| `GET /api/catalog/{id}`, `POST /api/catalog/{id}` | Bellekteki içerik veya okuma işi |
+| `POST /api/plans` | Yedek, şema ve tablo kimlikleriyle prova işi |
+| `POST /api/plans/{token}/approve` | Tek kullanımlık aktarım onayı |
+| `GET /api/jobs/{id}`, `GET /api/history` | Anlık iş durumu veya son 100 özet |
+
+POST çağrıları uygulama başlığını gerektirir. API çağrıları oturum çereziyle korunur. Erişim günlüklerinde URL ve çerez kaydı tutmayın. Ters proxy de onay belirtecini kaydetmemelidir.
+
+## Hata sınırları
+
+Katalog okunması prova anlamına gelmez. Prova başarısı da hedefe aktarım anlamına gelmez. Yeni bir nesne türü eklerken isim eşleme, bağımlılık, prova ve hedef doğrulamasını birlikte test edin. Yedekteki kod hazırlık sunucusunda çalışabilir. Hazırlık ortamına hedef parolaları veya dış ağ erişimi vermeyin.

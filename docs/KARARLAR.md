@@ -1,0 +1,27 @@
+# KasaPG mimari kararları
+
+## 001 · Kaynağı kurulum konumundan ayır
+
+Aynı sunucuda yerel dosya erişimi, ayrı bir sunucuda veya geliştirici bilgisayarında SFTP kullanılır. Tüm dosya işlemleri aynı kaynak modülünden geçer. Uzak kabuk komutlarına bağlı olmayan bu tasarım, sadece SFTP yetkisi bulunan bir hesabı da destekler. Maliyeti, uzak içeriğin seçildiğinde ağ üzerinden taşınmasıdır.
+
+## 002 · Metadata eşleştirmesi ve anahtar
+
+Uzantısız dosya ile tam adına eklenen `.metadata` tek mantıksal yedektir. Kaynak dizininin görüntülenmesi için anahtar gerekmez. İsimdeki zamanın saat dilimi bilinmeyebilir. PostgreSQL sürümü ve nesne sayısı yalnızca arşiv okunduğunda gösterilir. Anahtar eksikse kullanıcı neyin eksik olduğunu görebilir. Anahtar veya şifresi çözülmüş kalıcı önbellek dağıtılmaz.
+
+## 003 · Geri yüklemede iki ayrı yetki
+
+Dosyayı listeleyebilmek hedefe yazma izni vermez. Hedef profili ve geçici PostgreSQL ortamı sunucuda yapılandırılır. Hazırlık ve onay ayrı işlemlerdir. İlk pilotta yalnızca yeni nesne oluşturulur. Veritabanı yönetici hesabını hedef rolü olarak kullanma.
+
+## 004 · İlk pilotun işletim modeli
+
+Tek süreç ve tek operatör, küçük kurulumlar için yeterlidir. Çalışan başına bellekte tutulan planlar yeniden başlatmada geçersiz olur. Birden çok worker açılmadan önce ortak kuyruk, kilitler, kalıcı plan sürümleri ve iş kurtarma uygulanmalıdır. Üretime geçiş için proje planındaki yetkilendirme ve denetim gereksinimleri ayrıca değerlendirilir.
+
+## 005 · Profil ve kimlik bilgisi yönetimi
+
+Bir depolama alanı birden fazla kaynak grubunu barındırabilir. Kaynak isteğe bağlı olarak bir hedef seçer. Her hedef tek bir PostgreSQL veritabanına bağlanır. Hedef şema işlem sırasında değiştirilebilir. Bu ayrım, yedekleri veya hedefleri değiştirmeden bir eşlemenin kaldırılmasını sağlar.
+
+Tek yazıcılı pilot, profilleri tek AES-GCM kaydı olarak saklar. Varsayılan depolama atomik olarak değiştirilen şifreli dosyadır. Harici uygulama PostgreSQL bağlantısı varsa aynı biçim orada saklanır. Anahtar ayrı tutulur. Birden fazla uygulama kopyasına geçmeden önce eşzamanlı güncellemeler, sürüm çakışmaları ve anahtar yenileme ele alınmalıdır.
+
+## Yeni karar eklemek
+
+Sonraki numarayı, problemi, kararı, bedelini ve yeniden değerlendirme koşulunu ekle. Bir karar değiştiğinde önceki kaydı tarih ve yeni kayıt bağlantısıyla işaretle.

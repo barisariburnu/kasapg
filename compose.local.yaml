@@ -1,0 +1,12 @@
+services:
+  web:
+    environment:
+      BACKUP_SOURCE: local
+      BACKUP_DIR: /backups
+    volumes:
+      - type: bind
+        source: ${BACKUP_DIR:?Set the local archive directory}
+        target: /backups
+        read_only: true
+        bind:
+          create_host_path: false

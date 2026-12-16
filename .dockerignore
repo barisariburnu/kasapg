@@ -1,0 +1,8 @@
+**
+!requirements.txt
+!kasapg/*.py
+!kasapg/static/index.html
+!kasapg/static/style.css
+!kasapg/static/logo.svg
+!kasapg/static/app.js
+!kasapg/static/profiles.js
