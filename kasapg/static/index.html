@@ -1,49 +1,15 @@
 <!doctype html>
-<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>KasaPG · Yedekler</title><link rel="stylesheet" href="./static/style.css"><link rel="icon" href="./static/logo.svg"><script src="./static/app.js" defer></script></head>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KasaPG · PostgreSQL yedekleri</title>
+  <link rel="icon" href="./static/logo.svg">
+  <link rel="stylesheet" href="./static/style.css">
+  <script nonce="__STYLE_NONCE__" type="module" src="./static/app.js"></script>
+</head>
 <body>
-<header><div class="wrap"><strong><img src="./static/logo.svg" alt="">KasaPG</strong>
-<nav hidden><button id="home" class="current">Yedekler</button><button id="profiles">Profiller</button><button id="events">İşlem geçmişi</button></nav>
-<button id="leave" hidden><i data-icon="exit"></i>Çıkış</button></div></header>
-<main class="wrap">
-<form id="login" hidden>
-<h1>Oturum aç</h1>
-<p id="setupHint" hidden>KasaPG için en az 16 karakterli bir parola oluşturun. Bu parolayı sonraki girişlerde kullanacaksınız.</p>
-<label>Uygulama parolası<input required type="password" autocomplete="current-password" maxlength="1024" name="password"></label>
-<label id="repeatLabel" hidden>Parolayı doğrulayın<input type="password" autocomplete="new-password" maxlength="1024" name="repeat"></label>
-<button class="primary">Giriş yap</button><p role="alert"></p>
-</form>
-<section id="screen" hidden>
-<div class="title"><div><h1>Yedekler</h1><div id="source"></div></div><button id="rescan" class="primary"><i data-icon="refresh"></i>Yeniden tara</button></div>
-<div id="notice" role="status" hidden></div>
-<div id="workspace">
-<aside><select id="group" aria-label="Kaynak veritabanı"></select><label class="search"><i data-icon="search"></i><input id="filter" type="search" aria-label="Yedek ara" placeholder="Yedek ara…"></label><div id="list"></div></aside>
-<article id="detail"></article>
-</div>
-<div id="history" hidden></div>
-<section id="manager" hidden>
-<div class="tabs" id="kinds"></div>
-<div class="managerTitle"><p id="description"></p><button class="primary" id="addProfile"></button></div>
-<div id="records"></div>
-</section>
-</section></main>
-<dialog><div class="dialogTitle"><h2>Geri yükleme planı</h2><button id="close" aria-label="Kapat">×</button></div>
-<form id="plan"><p id="selection"></p><label>Hedef profili ve veritabanı<select id="profile" required></select></label>
-<button type="button" id="quickAdd">+ Hedef veritabanı ekle</button>
-<label>Hedef şema<input required id="schema" list="schemas" maxlength="63" autocomplete="off"></label>
-<datalist id="schemas"></datalist>
-<label id="tableLabel">Hedef tablo<input id="table" maxlength="63" autocomplete="off"></label>
-<label class="check"><input type="checkbox" id="structure">Yalnızca yapı</label>
-<p>Prova geçici bir veritabanında çalışır. Mevcut nesnelerin üzerine yazılmaz.</p>
-<button class="primary" id="prepare">Prova başlat</button></form>
-<div id="approval" hidden></div><p id="warning" role="status"></p>
-</dialog>
-<dialog id="editor" aria-labelledby="editTitle">
-<div class="dialogTitle"><h2 id="editTitle"></h2><button id="cancelEdit" aria-label="Kapat">×</button></div>
-<form id="editForm" autocomplete="off">
-<div id="fields"></div>
-<p role="status" id="editMessage"></p>
-<div class="actions"><button type="button" id="probe">Bağlantıyı test et</button><button class="primary" id="saveProfile">Kaydet</button></div>
-</form>
-</dialog>
-<script src="./static/profiles.js" defer></script></body></html>
+  <div id="root"></div>
+  <noscript>KasaPG için JavaScript gereklidir.</noscript>
+</body>
+</html>

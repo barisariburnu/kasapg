@@ -11,7 +11,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -166,7 +166,10 @@ async def protect(request: Request, call_next):
             return JSONResponse({"detail": "İstek boyutu geçersiz veya 64 KB sınırını aşıyor."}, status_code=413)
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
-    response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+    policy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+    if nonce := getattr(request.state, "style_nonce", None):
+        policy += f"; style-src 'self' 'nonce-{nonce}'"
+    response.headers["Content-Security-Policy"] = policy
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
@@ -182,8 +185,10 @@ async def invalid(request, exc):
 
 
 @app.get("/")
-def index():
-    return FileResponse(static / "index.html")
+def index(request: Request):
+    request.state.style_nonce = secrets.token_urlsafe(24)
+    template = (static / "index.html").read_text(encoding="utf8")
+    return HTMLResponse(template.replace("__STYLE_NONCE__", request.state.style_nonce))
 
 
 class Login(BaseModel):

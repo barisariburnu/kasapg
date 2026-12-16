@@ -22,10 +22,16 @@ docker compose up -d --build --wait
 
 Geçerli bir TLS sertifikası kullanın. Yönetim panelini güvenilir iç ağla sınırlandırın. Dışarıdan ilk kurulum isteğini engelleyin, giriş hızını sınırlayın ve onay adreslerini erişim günlüklerine yazmayın. Dağıtımdan sonra oturumsuz katalog isteğinin 401 verdiğini, sayfa ve statik dosyaların doğru yoldan yüklendiğini kontrol edin.
 
+## Yönetim paneli
+
+**Yedekler** ekranında üst menüden kaynağı seçin. Tarih, veritabanı ve arama filtreleri arşiv listesini daraltır. Özet kartları listedeki yedeklerin sayısını, boyutunu ve şifreleme oranını gösterir. **İçerik** sekmesinde şema veya tablo arayın. **Dosya bilgileri** sekmesinde arşiv ayrıntılarını inceleyin.
+
+`Ctrl+K` veya `⌘K` ile sayfalara ve etkin kaynaklara erişin. Üst menüdeki tema düğmesi tercihinizi bu tarayıcıda saklar. Mobilde sol menü üst çubuktan açılır. Docker, shadcn tabanlı arayüzü derler ve yazı tipleriyle birlikte sunar.
+
 ## Profiller
 
 1. **Profiller → Yedek kaynakları → Yedek kaynağı ekle** ile yerel veya SFTP erişimi seçin. Her alanın dizini, alt dizin seçimi, tarama aralığı ve yeni dosyalar için bekleme süresi ayrıdır. Varsayılan aralık 300 saniye, bekleme 60 saniyedir. Bekleme, dosyanın eksiksiz olduğunu kanıtlamaz. **Bağlantıyı test et** ile bulunan dosya sayısını kontrol edin.
-2. **Hedefler** sekmesinde mevcut bir PostgreSQL 16 veritabanını kaydedin. Süper kullanıcı kullanmayın. Hedef rolüne gerekli oluşturma yetkilerini verin. Uzak bağlantılarda sertifika ve sunucu adı doğrulamasını açık tutun. Bağlantıyı sınayarak yazılabilir şemaları görün ve isterseniz varsayılan şemayı seçin.
+2. **Profiller → Hedef veritabanları** ekranında mevcut bir PostgreSQL 16 veritabanını kaydedin. Süper kullanıcı kullanmayın. Hedef rolüne gerekli oluşturma yetkilerini verin. Uzak bağlantılarda sertifika ve sunucu adı doğrulamasını açık tutun. Bağlantıyı sınayarak yazılabilir şemaları görün ve isterseniz varsayılan şemayı seçin.
 3. **Yedek kaynakları** sekmesinde bir klasörün yanındaki **Veritabanı eşle** ile bulunan gruba görünen ad ve varsayılan hedef atayabilirsiniz. Eşleme isteğe bağlıdır. Bir depolamada birden fazla veritabanı bulunabilir. Eşlenmeyen yedekler de **Yedekler** ekranında görünür.
 4. **Yedekler** ekranında yedeği seçin. Yerel arşivlerin içeriği otomatik okunur. SFTP yedeklerinde **İçeriği aç** ile indirmeyi başlatın. Şifreli yedeklerde çözme işlemi bitince listeden şemayı veya tabloyu seçin. **Geri yüklemeyi planla** ile hedefi, yeni adı ve veri kapsamını kontrol edin. Hedefi değiştirebilir veya buradan yeni bir hedef ekleyebilirsiniz. **Prova başlat** seçeneği hedefe yazmaz. Sonucu ve satır sayılarını kontrol ettikten sonra aktarımı onaylayın. Onay 15 dakika geçerlidir ve tek kullanımlıktır.
 

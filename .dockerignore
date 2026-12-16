@@ -2,7 +2,11 @@
 !requirements.txt
 !kasapg/*.py
 !kasapg/static/index.html
-!kasapg/static/style.css
 !kasapg/static/logo.svg
-!kasapg/static/app.js
-!kasapg/static/profiles.js
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/tsconfig.json
+!frontend/vite.config.ts
+!frontend/src/**/*.ts
+!frontend/src/**/*.tsx
+!frontend/src/**/*.css

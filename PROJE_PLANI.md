@@ -114,7 +114,7 @@ PostgreSQL, metin olarak tanımlanmış [fonksiyon gövdelerindeki bütün bağ�
 
 | Bileşen | Öneri ve sorumluluk |
 |---|---|
-| Web ve API | Python, FastAPI, HTML, CSS ve yalın JavaScript. Oturum, roller, arama, seçim, ön kontrol ve onay. |
+| Web ve API | FastAPI, React, TypeScript, shadcn ve Tailwind CSS. Oturum, roller, arama, seçim, ön kontrol ve onay. |
 | Uygulama veritabanı | Ayrı PostgreSQL veritabanı. Katalog, iş kuyruğu, plan sürümleri ve denetim kayıtları. Yedek satırlarını tutmaz. |
 | Arka plan çalışanı | Kalıcı kuyruktan görev alır, PostgreSQL araçlarını argüman dizileriyle çağırır, süre ve kaynak tüketimini izler. |
 | Hazırlık ortamı | İşe ayrılmış PostgreSQL 16 ve gereken [PostGIS bileşenleri](https://postgis.net/docs/postgis_installation.html). Üretim bağlantı bilgilerine ve dış ağa erişimi yoktur. |

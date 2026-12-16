@@ -32,6 +32,10 @@ Tek Compose dosyası güven sınırlarını belirler. Ana makinedeki dizinlere e
 
 Klasörü eklemek taramayı başlatır. Veritabanına görünen ad veya varsayılan hedef atama aynı kaynak satırından yapılır. İki kayıt tipini korumak mevcut profillerin dönüştürülmesini önler. Uzak bağlantıda operatör dosyayı yerel panel üzerinden seçebilir. Bu durumda bağımsız olarak doğrulanmış sunucu parmak izi zorunludur. Anahtar şifreli profilde saklanır. Tarayıcıya geri gönderilmez. Sunucuda yönetilen anahtarlar için salt okunur dizin seçeneği korunur.
 
+## 008 · shadcn ile tek sayfalı yönetim paneli
+
+Katalog, profiller ve geri yükleme diyaloglarında tutarlı klavye kullanımı ve ortak bileşenler için React, TypeScript, shadcn ve Radix seçildi. Tailwind ve Vite yalnızca derleme sırasında çalışır. FastAPI aynı kökten statik dosyaları ve API’yi sunar. Ek bir Node.js servisi veya harici yazı tipi isteği gerekmez. Bu seçim bir npm kilit dosyası ve tarayıcı testi yükü getirir. Arayüz ayrı bir kökenden sunulacaksa oturum ve içerik güvenlik politikasını yeniden değerlendirin.
+
 ## Yeni karar eklemek
 
 Sonraki numarayı, problemi, kararı, bedelini ve yeniden değerlendirme koşulunu ekle. Bir karar değiştiğinde önceki kaydı tarih ve yeni kayıt bağlantısıyla işaretle.

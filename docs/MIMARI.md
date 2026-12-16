@@ -9,7 +9,9 @@
 | `kasapg/postgres.py` | TOC okuma, ad denetimi, hazırlık, prova, hedef işlemi | Bağlantı bilgisini tarayıcıdan kabul etmez. |
 | `kasapg/auth.py` | İlk kurulum ve scrypt doğrulaması | Parola özeti bir kez oluşturulur. Açık parola saklanmaz. |
 | `kasapg/app.py` | Oturum, HTTP API, tarama zamanlaması, tek iş, onay ve geçmiş | Tek süreçte çalışır. Katalog ve onaylar bellektedir. |
-| `kasapg/static/` | Türkçe giriş, katalog, seçim, onay ve geçmiş | Dinamik veri textContent ile gösterilir. Simge dizeleri sabittir. |
+| `frontend/src/` | React ve TypeScript ile giriş, katalog, profil, prova ve onay ekranları | React dinamik metni kaçışlar. API istemcisi göreli yollar kullanır. Yalnızca tema tercihi tarayıcıda kalıcıdır. |
+| `frontend/src/components/ui/` | shadcn bileşenleri ve Radix etkileşimleri | Diyalogların kaydırma stili her HTML yanıtına özel CSP değeriyle yüklenir. |
+| `kasapg/static/` | HTML şablonu ve simge | Docker derlemesi yerel JavaScript, CSS ve yazı tiplerini ekler. |
 | `tests/` | Birim ve izole PostgreSQL testleri | Ortamdan gerçek bağlantı veya yedek alınmaz. |
 
 ## Veri akışı

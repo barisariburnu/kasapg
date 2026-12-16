@@ -10,14 +10,16 @@ class ProjectPrivacy(unittest.TestCase):
     def test_examples_and_sources(self):
         patterns = [
             r"(?i)[A-Z]:[\\/]Users[\\/]|/(?:home|Users)/[^/\s]+/",
-            r"\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.(?:\d{1,3}\.){1,2}\d{1,3}\b",
+            r"\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b",
             r"(?i)-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----",
             r"(?i)postgres(?:ql)?://[^/\s:]+:[^/\s]+@",
             r"(?i)[\w.-]+@[\w.-]+\.[a-z]{2,}",
             r"(?i)[a-z0-9_-]+-\d{8}-\d{6}-[0-9a-f-]{36}",
             r"(?i)\b[a-z0-9_-]+_backup_\d{4}-\d{2}-\d{2}",
         ]
-        for glob in ("*.md", "docs/*.md", "kasapg/*.py", "kasapg/static/*", "tests/*.py",
+        for glob in ("*.md", "docs/*.md", "kasapg/*.py", "kasapg/static/*.html", "kasapg/static/*.svg",
+                     "frontend/*.json", "frontend/*.ts", "frontend/src/**/*.ts",
+                     "frontend/src/**/*.tsx", "frontend/src/**/*.css", "tests/*.py",
                      "*.yaml", "tests/*.yaml", "Dockerfile", "*.txt", ".gitignore", ".dockerignore"):
             for file in ROOT.glob(glob):
                 text = file.read_text(encoding="utf8")

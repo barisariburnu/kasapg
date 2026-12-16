@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 from pathlib import Path
 
@@ -31,6 +32,24 @@ class ProxyPath(unittest.TestCase):
             app.logout(req, expired)
             self.assertIn("Path=" + path + ";", expired.headers["set-cookie"])
             self.assertFalse(app.session(req)["active"])
+
+    def test_dialog_style_nonce_is_unique_and_scoped(self):
+        async def render(req):
+            return app.index(req)
+
+        seen = set()
+        for _ in range(2):
+            req = request("/kasapg")
+            req.scope.update(method="GET", path="/")
+            response = asyncio.run(app.protect(req, render))
+            nonce = req.state.style_nonce
+            self.assertNotIn(nonce, seen)
+            seen.add(nonce)
+            self.assertIn(f'nonce="{nonce}"', response.body.decode())
+            policy = response.headers["Content-Security-Policy"]
+            self.assertIn(f"style-src 'self' 'nonce-{nonce}'", policy)
+            self.assertNotIn("unsafe-inline", policy)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
 
     def test_no_root_static_links(self):
         html = (Path(app.static) / "index.html").read_text(encoding="utf-8")
