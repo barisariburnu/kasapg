@@ -16,6 +16,12 @@ docker compose up -d --build --wait
 
 `docker compose stop` ile durdurun, `docker compose start` ile yeniden başlatın. Kalıcı birimleri koruyun. `down -v` profil kayıtlarını, anahtarları ve Docker birimlerindeki verileri silebilir.
 
+## HTTPS altında yayın
+
+İlk parolayı önce yerel panelden veya SSH tüneli üzerinden oluşturun. Aynı uygulama kök adreste ve `/kasapg/` altında çalışabilir. TLS geçidinde `/kasapg` yolunu `/kasapg/` yoluna yönlendirin. İstekleri iletirken öneki kaldırın, gerçek alan adını `Host` olarak koruyun ve `X-Forwarded-Prefix` değerini geçitte sabit olarak `/kasapg` yapın. Bu ayarda KasaPG oturum çerezi sadece HTTPS üzerinden ve yalnızca bu alt yola gönderilir.
+
+Geçerli bir TLS sertifikası kullanın. Yönetim panelini güvenilir iç ağla sınırlandırın. Dışarıdan ilk kurulum isteğini engelleyin, giriş hızını sınırlayın ve onay adreslerini erişim günlüklerine yazmayın. Dağıtımdan sonra oturumsuz katalog isteğinin 401 verdiğini, sayfa ve statik dosyaların doğru yoldan yüklendiğini kontrol edin.
+
 ## Profiller
 
 1. **Profiller → Yedek kaynakları → Yedek kaynağı ekle** ile yerel veya SFTP erişimi seçin. Her alanın dizini, alt dizin seçimi, tarama aralığı ve yeni dosyalar için bekleme süresi ayrıdır. Varsayılan aralık 300 saniye, bekleme 60 saniyedir. Bekleme, dosyanın eksiksiz olduğunu kanıtlamaz. **Bağlantıyı test et** ile bulunan dosya sayısını kontrol edin.

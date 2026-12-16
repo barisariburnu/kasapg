@@ -43,7 +43,7 @@ function signedIn(yes) {
   if(!yes) {dialog.close(); $('editor').close(); $('login').reset();}
 }
 async function api(path, body) {
-  const res=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-KasaPG':'1'},body:JSON.stringify(body)});
+  const res=await fetch('.'+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-KasaPG':'1'},body:JSON.stringify(body)});
   if(res.status===401) signedIn(false);
   const data=await res.json();
   if(!res.ok) throw Error(typeof data.detail==='string'?data.detail:'İstek doğrulanamadı.');
@@ -222,6 +222,13 @@ async function session() {
   if(status.active) return refresh();
   setup=status.setup;
   const form=$('login');
+  if(setup && !['localhost','127.0.0.1','[::1]'].includes(location.hostname)) {
+    signedIn(false);
+    form.replaceChildren(el('h1','İlk kurulum gerekli'),
+      el('p','Önce yerel panelden veya SSH tüneli üzerinden uygulama parolasını oluşturun. Ardından bu sayfayı yenileyin.'),
+      btn('Yenile',()=>location.reload(),'primary'));
+    return;
+  }
   form.querySelector('h1').textContent=setup?'İlk kurulum':'Oturum aç';
   form.querySelector('button').textContent=setup?'Parola oluştur ve başla':'Giriş yap';
   $('setupHint').hidden=$('repeatLabel').hidden=!setup;

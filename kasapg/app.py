@@ -190,9 +190,18 @@ class Login(BaseModel):
     password: str = Field(max_length=1024)
 
 
+COOKIE = "kasapg_session"
+
+
+def cookie_scope(request):
+    prefixed = request.headers.get("x-forwarded-prefix") == "/kasapg"
+    return dict(path="/kasapg/" if prefixed else "/", httponly=True, samesite="strict",
+                secure=prefixed or request.url.scheme == "https")
+
+
 @app.get("/session")
 def session(request: Request):
-    return {"active": sessions.get(request.cookies.get("session"), 0) > time.time(),
+    return {"active": sessions.get(request.cookies.get(COOKIE), 0) > time.time(),
             "setup": not verifier.exists()}
 
 
@@ -216,13 +225,12 @@ def start_session(request, response):
     token = secrets.token_urlsafe(32)
     sessions.clear()
     sessions[token] = time.time() + 28800
-    response.set_cookie("session", token, httponly=True, samesite="strict", max_age=28800,
-                        secure=request.url.scheme == "https")
+    response.set_cookie(COOKIE, token, max_age=28800, **cookie_scope(request))
     return {"ok": True}
 
 
 def auth(request: Request):
-    if sessions.get(request.cookies.get("session"), 0) < time.time():
+    if sessions.get(request.cookies.get(COOKIE), 0) < time.time():
         raise HTTPException(401, "Oturum açın.")
 
 
@@ -230,9 +238,9 @@ protected = [Depends(auth)]
 
 
 @app.post("/logout", dependencies=protected)
-def logout(response: Response):
+def logout(request: Request, response: Response):
     sessions.clear()
-    response.delete_cookie("session")
+    response.delete_cookie(COOKIE, **cookie_scope(request))
     discard()
 
 
