@@ -92,22 +92,33 @@ function details(pairs) {
   }
   return dl;
 }
+let catalogLoading=false, catalogError='';
 async function openBackup(i) {
-  if(busy) return;
-  item=i; cat=null; selected=null; const rev=++revision;
+  if(busy||catalogLoading) return;
+  item=i; cat=null; selected=null; catalogError=''; const rev=++revision;
   list(); render();
   if(!i || i.reason) return;
   const result=await api('/api/catalog/'+i.id);
   if(rev!==revision) return;
   cat=result;
-  if(!cat && i.mode==='local' && !i.encrypted) await readCatalog();
+  if(!cat && i.mode==='local') await readCatalog();
   else render();
 }
 async function readCatalog() {
-  if(busy) return;
-  const key=item.id;
-  await wait((await api('/api/catalog/'+key,{})).job,'Arşiv okunuyor. Büyük dosyalarda bu işlem zaman alabilir.');
-  if(key===item?.id) {cat=await api('/api/catalog/'+key); render();}
+  if(busy||catalogLoading) return;
+  const key=item.id, rev=revision;
+  catalogLoading=true;catalogError='';render();
+  try {
+    await wait((await api('/api/catalog/'+key,{})).job,'Arşiv okunuyor. Büyük dosyalarda bu işlem zaman alabilir.');
+    const result=await api('/api/catalog/'+key);
+    if(!result) throw Error('Katalog yenilendi. İçeriği tekrar açın.');
+    if(rev===revision) cat=result;
+  } catch(e) {
+    if(rev===revision) catalogError=e.message;
+  } finally {
+    catalogLoading=false;
+    if(rev===revision) render();
+  }
 }
 function render(files=false) {
   const pane=$('detail'); pane.replaceChildren();
@@ -135,8 +146,10 @@ function render(files=false) {
     pane.append(block); return;
   }
   if(!cat) {
-    const note=el('div',item.reason||'Seçilen yedek geçici çalışma alanında okunacak.','message');
-    if(!item.reason) note.append(btn('İçeriği aç',readCatalog,'primary','folder'));
+    const loading=item.encrypted?'Şifre çözülüyor, şema ve tablolar okunuyor…':'Şema ve tablolar okunuyor…';
+    const note=el('div',item.reason||catalogError||(catalogLoading?loading:'Seçilen yedek geçici çalışma alanında okunacak.'),'catalogNote');
+    note.setAttribute('role',catalogError||item.reason?'alert':'status');
+    if(!item.reason&&!catalogLoading) note.append(btn(catalogError?'Tekrar dene':'İçeriği aç',readCatalog,'primary','folder'));
     pane.append(note); return;
   }
   const search=el('label',undefined,'search'), input=el('input'), tree=el('div',undefined,'tree');

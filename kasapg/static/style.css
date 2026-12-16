@@ -14,8 +14,10 @@ button.primary:hover:enabled{background:#005f56}svg{width:21px;height:21px;flex-
 .title{justify-content:space-between;margin:34px 10px 26px;gap:14px}h1,h2,h3,p{margin:0}h1{font-size:38px;letter-spacing:-1.2px;line-height:1.25}h2{font-size:26px;letter-spacing:-.5px;gap:12px;overflow-wrap:anywhere}h2 svg{width:30px;height:30px}
 #source{gap:11px;color:#374151;margin:8px 0;font-size:16px;overflow-wrap:anywhere}
 #workspace,#login,dialog,#history{background:white;border:1px solid #cfd9e0;border-radius:13px;overflow:hidden}
-#workspace{display:grid;grid-template-columns:39% 61%;height:max(620px,calc(100dvh - 238px));margin-bottom:28px}
-aside,article{display:flex;flex-direction:column;min-width:0;padding:21px}aside{border-right:1px solid var(--line);padding-inline:10px}
+#workspace{display:grid;grid-template-columns:39% 61%;grid-template-rows:minmax(0,1fr);height:max(620px,calc(100dvh - 238px));margin-bottom:28px}
+aside,article{display:flex;flex-direction:column;min-width:0;min-height:0;padding:21px}aside{border-right:1px solid var(--line);padding-inline:10px}
+#detail .catalogNote{margin:16px auto;padding:14px;text-align:center;overflow:auto}
+#detail .catalogNote button{margin:14px auto 0}
 aside .search{margin:0 11px 18px}.search,input,select{border:1px solid #c6cfd8;border-radius:8px;width:100%;min-height:44px}.search{padding:0 13px;gap:12px;flex-shrink:0;color:var(--muted)}
 .search input{border:none;min-height:42px;padding:0;outline:0}.search:focus-within{border-color:var(--accent)}
 #list,.tree,.files{overflow:auto;min-height:0;scrollbar-width:thin}.backup{width:100%;padding:16px 13px;text-align:left;gap:15px;border-radius:0;border-bottom:1px solid #e4e8ec;border-left:4px solid transparent}
