@@ -1,10 +1,9 @@
 'use strict';
 const kinds = {
-  target: ['Hedefler', 'Hedef veritabanı', 'PostgreSQL bağlantısını bir kez kaydedin. Geri yüklerken profili seçin.'],
-  storage: ['Depolama alanları', 'Depolama alanı', 'Yerel veya SFTP üzerinden okunacak yedek dizinlerini tanımlayın.'],
-  source: ['Kaynaklar', 'Kaynak veritabanı', 'Yedek grubunu bir depolama alanına ve isteğe bağlı varsayılan hedefe bağlayın.']
+  storage: ['Yedek kaynakları', 'Yedek kaynağı', 'Yedeklerin bulunduğu klasörü bir kez ekleyin. Bu klasördeki tüm veritabanları otomatik listelenir.'],
+  target: ['Hedefler', 'Hedef veritabanı', 'Geri yükleme yapacağınız PostgreSQL veritabanlarını kaydedin.']
 };
-let currentKind='target', editing=null;
+let currentKind='storage', editing=null;
 const schemaOptions=new Map();
 const byId=id=>state.profiles.find(p=>p.id===id);
 const ofKind=kind=>state.profiles.filter(p=>p.kind===kind);
@@ -42,26 +41,37 @@ function showProfiles(kind=currentKind) {
   $('addProfile').onclick=()=>editProfile(kind);
   const records=$('records');
   records.replaceChildren();
-  if(!ofKind(kind).length) records.append(el('p','Henüz kayıt yok.','message'));
-  for(const row of ofKind(kind)) {
-    const wrap=el('div',undefined,'record'), text=el('div'), actions=el('div',undefined,'actions');
-    let detail;
-    if(kind==='target') detail=row.host+' · '+row.database+(row.schema?' / '+row.schema:'')+' · TLS '+row.sslmode;
-    if(kind==='source') detail=byId(row.storage)?.name+' / '+row.label+' → '+(byId(row.target)?.name||'Her seferinde seç');
-    if(kind==='storage') detail=row.mode==='local'?'Yerel · '+(row.directory||'Kök dizin'):'SFTP · '+row.host;
+  if(!ofKind(kind).length) records.append(el('p',kind==='storage'?
+    'Henüz kaynak yok. Bu sunucudaki yedekler için Yerel, başka bir sunucu için SFTP seçin.':
+    'Bir hedef eklediğinizde geri yükleme sırasında bağlantı bilgilerini tekrar girmeniz gerekmez.','message'));
+  function record(row,detail,symbol) {
+    const wrap=el('div',undefined,'record '+row.kind), text=el('div'), actions=el('div',undefined,'actions');
     text.append(el('b',row.name+(row.enabled?'':' · Pasif')),el('small',detail));
-    actions.append(btn('Düzenle',()=>editProfile(kind,row)),btn('Sil',async()=>{
-      if(!confirm('“'+row.name+'” profili silinsin mi? Yedekler ve veritabanı korunur.')) return;
+    if(row.kind==='storage') actions.append(btn('Veritabanı eşle',()=>editProfile('source',{storage:row.id}),'link'));
+    actions.append(btn('Düzenle',()=>editProfile(row.kind,row)),btn('Sil',async()=>{
+      if(!confirm('“'+row.name+'” kaydı silinsin mi? Yedekler ve veritabanı korunur.')) return;
       await changed(await api('/api/profiles/'+row.id+'/delete',{}));
     },'remove'));
-    wrap.append(icon(kind==='storage'?'server':'db'),text,actions);
+    wrap.append(icon(symbol),text,actions);
     records.append(wrap);
+  }
+  for(const row of ofKind(kind)) {
+    if(kind==='target') {
+      record(row,row.host+' · '+row.database+(row.schema?' / '+row.schema:'')+' · TLS '+row.sslmode,'db');
+      continue;
+    }
+    const files=state.items.filter(i=>i.storage===row.id);
+    const location=row.mode==='local'?'Yerel · '+(row.directory||'Yedek klasörü'):'SFTP · '+row.host+' · '+row.directory;
+    record(row,location+' · '+files.length+' yedek','server');
+    const mappings=ofKind('source').filter(m=>m.storage===row.id);
+    for(const m of mappings) record(m,m.label+' → '+(byId(m.target)?.name||'Hedef aktarım sırasında seçilir'),'db');
+    if(!mappings.length) records.append(el('p','İsteğe bağlı olarak bir veritabanına görünen ad ve varsayılan hedef atayabilirsiniz.','mappingNote'));
   }
 }
 
 function editProfile(kind,row={}) {
   editing={kind,id:row.id};
-  $('editTitle').textContent=kinds[kind][1]+(row.id?' düzenle':' ekle');
+  $('editTitle').textContent=kind==='source'?(row.id?'Eşlemeyi düzenle':'Veritabanı eşle'):kinds[kind][1]+(row.id?' düzenle':' ekle');
   $('editMessage').textContent='';
   $('probe').hidden=kind==='source';
   const fields=$('fields');
@@ -89,19 +99,18 @@ function editProfile(kind,row={}) {
     const choices=[['',empty],...state.files[group].map(file=>[file,file])];
     return field(name,label,{choices,optional:!required});
   }
-  field('name','Profil adı',{length:80});
+  fields.dataset.kind=kind;
+  const name=field('name',kind==='storage'?'Kaynak adı':kind==='target'?'Hedef adı':'Görünen ad',{length:80});
   if(kind==='source') {
-    const storage=field('storage','Depolama alanı',{choices:[['','Depolama seçin'],...choices('storage')]});
-    const label=field('label','Yedek grubu',{hint:'Dosya adındaki veritabanı etiketi'});
-    label.setAttribute('list','labels');
-    const labels=el('datalist'); labels.id='labels'; fields.append(labels);
-    function discover(){
-      const names=new Set(state.items.filter(i=>i.storage===storage.value).map(i=>i.label));
-      labels.replaceChildren(...Array.from(names,n=>new Option(n,n)));
-    }
-    storage.onchange=()=>{label.value='';discover();}; discover();
-    field('target','Varsayılan hedef',{choices:[['','Her seferinde seç'],...choices('target')],optional:true});
-    if(!ofKind('storage').length) $('editMessage').textContent='Önce Depolama alanları sekmesinden bir dizin ekleyin.';
+    fields.prepend(el('p','Kaynak · '+byId(row.storage).name,'context'));
+    const storage=el('input'); storage.type='hidden'; storage.name='storage'; storage.value=row.storage; fields.append(storage);
+    const names=new Set(state.items.filter(i=>i.storage===row.storage).map(i=>i.label));
+    if(row.label) names.add(row.label);
+    const label=field('label','Veritabanı / yedek grubu',{choices:[['','Veritabanı seçin'],...Array.from(names,n=>[n,n])]});
+    name.parentNode.before(label.parentNode);
+    label.onchange=()=>{if(!row.id) name.value=label.value.slice(0,80);};
+    field('target','Varsayılan hedef',{choices:[['','Aktarım sırasında seç'],...choices('target')],optional:true});
+    if(!names.size) $('editMessage').textContent='Bu kaynakta henüz yedek bulunamadı. Kaynağın bağlantısını kontrol edip yeniden tarayın.';
   } else {
     const mode=kind==='storage'?field('mode','Erişim türü',{choices:[['local','Yerel'],['sftp','SFTP']],value:'local'}):null;
     const host=field('host','Sunucu');
@@ -109,22 +118,43 @@ function editProfile(kind,row={}) {
     port.min='1'; port.max='65535';
     const user=field('user','Kullanıcı adı');
     if(mode) {
+      const explanation=el('p',undefined,'context');
+      mode.parentNode.after(explanation);
       const dir=field('directory','Yedek dizini',{length:512});
-      const ssh=keyFile('ssh_key','SSH özel anahtarı','ssh','SSH anahtarı seçin',true);
-      const hint=el('p','SFTP için özel dizindeki ssh klasörüne anahtar, known_hosts dosyasına doğrulanmış sunucu kaydı ekleyin.');
-      fields.append(hint);
-      keyFile('decryption_key','Databasus anahtarı','databasus','Anahtarsız katalog');
+      const ssh=keyFile('ssh_key','SSH anahtarı','ssh','Bilgisayarımdan yükle');
+      const upload=el('input'); upload.type='file'; upload.id='uploadSSH';
+      const picker=el('label','SSH özel anahtar dosyası','fileField');
+      picker.append(upload,el('small',row.has_upload?'Anahtar kayıtlı. Değiştirmek için yeni dosya seçin.':
+        'Parolasız OpenSSH veya PEM · En fazla 32 KB. Kaydettiğinizde anahtar şifrelenir.'));
+      const pin=field('fingerprint','SSH sunucu parmak izi',{hint:'SHA256:…'});
+      pin.parentNode.before(picker);
+      pin.parentNode.append(el('small','Sunucu yöneticisinden doğruladığınız SHA256 değerini girin.'));
+      const extra=el('details'); extra.append(el('summary','Tarama ve şifreleme ayarları'));
+      const grid=el('div',undefined,'extraGrid'); extra.append(grid);
+      const decrypt=keyFile('decryption_key','Databasus anahtarı','databasus','Anahtarsız katalog');
       const interval=field('scan_seconds','Tarama aralığı (sn)',{type:'number',value:300});
       const stable=field('stable_seconds','Dosya bekleme süresi (sn)',{type:'number',value:60});
       interval.min=30; stable.min=0; interval.max=stable.max=86400;
-      field('recursive','Alt dizinleri tara',{type:'checkbox'});
+      const recursive=field('recursive','Alt dizinleri tara',{type:'checkbox'});
+      for(const input of [decrypt,interval,stable,recursive]) grid.append(input.parentNode);
+      fields.append(extra);
       function update() {
-        const local=mode.value==='local';
-        for(const input of [host,port,user,ssh]) input.parentNode.hidden=input.disabled=local;
-        hint.hidden=local||state.files.ssh.length>0;
+        const local=mode.value==='local', mounted=!!ssh.value;
+        explanation.textContent=local?'Bu sunucudaki yedek klasörü kullanılır. Alt klasör seçmek istemiyorsanız dizini boş bırakın.':
+          'Uzak sunucudaki klasöre salt okunur bir SSH hesabıyla bağlanın.';
+        for(const input of [host,port,user]) input.parentNode.hidden=input.disabled=local;
+        ssh.parentNode.hidden=local||!state.files.ssh.length;
+        ssh.disabled=local;
+        picker.hidden=upload.disabled=local||mounted;
+        upload.required=!local&&!mounted&&!row.has_upload;
+        pin.parentNode.hidden=pin.disabled=local;
+        pin.required=!local&&!mounted;
+        pin.placeholder=mounted?'Boş bırakırsanız known_hosts kullanılır':'SHA256:…';
         dir.required=!local;
-        dir.placeholder=local?'İzinli kök için boş bırakın':'Mutlak uzak dizin';
+        dir.placeholder=local?'Alt klasör (isteğe bağlı)':'Mutlak uzak dizin';
+        fields.dataset.mode=mode.value;
       }
+      ssh.onchange=update;
       mode.onchange=()=>{dir.value='';update();}; update();
     } else {
       field('database','Veritabanı',{length:63});
@@ -143,12 +173,19 @@ function editProfile(kind,row={}) {
   }
   field('enabled','Etkin',{type:'checkbox'});
   $('editor').showModal();
+  fields.scrollTop=0;
 }
-function payload() {
+async function payload() {
   const fields=new FormData($('editForm'));
   const params={...editing,...Object.fromEntries(fields),enabled:fields.has('enabled')};
   if(fields.has('port')) params.port=Number(params.port);
   if(params.kind==='storage') {
+    const file=$('uploadSSH').files[0];
+    if(fields.get('mode')==='sftp'&&!params.ssh_key&&file) {
+      if(!window.isSecureContext) throw Error('Anahtar yüklemek için HTTPS veya yerel SSH tüneli kullanın.');
+      if(!file.size||file.size>32768) throw Error('Özel anahtar dosyası boş veya 32 KB sınırını aşıyor.');
+      params.ssh_upload=await file.text();
+    }
     params.recursive=fields.has('recursive');
     params.scan_seconds=Number(params.scan_seconds);
     params.stable_seconds=Number(params.stable_seconds);
@@ -163,10 +200,10 @@ async function changed(response) {
 }
 async function handleEdit(test) {
   if(!$('editForm').reportValidity()) return;
-  const data=payload();
   $('editMessage').textContent=test?'Bağlantı sınanıyor…':'Kaydediliyor…';
   $('saveProfile').disabled=$('probe').disabled=$('cancelEdit').disabled=true;
   try {
+    const data=await payload();
     const result=await api(test?'/api/profiles/test':'/api/profiles',data);
     if(test) {
       if(result.schemas) {

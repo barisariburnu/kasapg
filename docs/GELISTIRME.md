@@ -10,7 +10,6 @@ python -B -m unittest discover -s tests -v
 node --check kasapg/static/app.js
 node --check kasapg/static/profiles.js
 docker compose config --quiet
-docker compose --profile demo config --quiet
 python tests/run_integration.py
 ```
 
@@ -28,11 +27,11 @@ docker compose ps
 | Değişiklik | Ek kontrol |
 |---|---|
 | Kaynak ve şifreleme | Yerel ve SFTP örnekleri, eksik metadata, yanlış anahtar, bozuk parça, kaynağın değişmesi ve bağlantı reddi |
-| Profiller | Şifreli dosya ve PostgreSQL ile yeniden açma, parola gizliliği, hedef değişikliği, bağlı profili silme, aynı dosya adının farklı depolarda ayrılması, kaynağın varsayılan hedefi |
+| Profiller | Şifreli dosya ve PostgreSQL ile yeniden açma, parola gizliliği, hedef değişikliği, SSH dosyasını yükleme ve gizleme, yanlış sunucu parmak izinin reddi, bağlı profili silme, aynı dosya adının farklı depolarda ayrılması, kaynağın varsayılan hedefi |
 | Katalog | Benzer adlar, Türkçe karakter, tanımsız veri girdisi ve TOC kimliği |
 | Geri yükleme | Mevcut ve yeni şema, tablo adı değiştirme, yalnızca yapı, doğru satır, sayaç, indeks, PostGIS, ad çakışması, hata sonrası hedef durumu |
 | Arayüz | İlk parola oluşturma, hatalı giriş, masaüstü ve mobil giriş, filtre, katalog ağacı, seçim, yapılandırılmamış hedef, geçmiş ve çıkış. Konsol hatası ve yatay taşma olmamalı. |
-| Dağıtım | Varsayılan servisleri ve isteğe bağlı demo profilini doğrula. Derleme bağlamında yalnızca gerekli kaynakların olduğunu kontrol et. |
+| Dağıtım | Yalnızca web ve hazırlık servislerinin tanımlandığını doğrula. Derleme bağlamında yalnızca gerekli kaynakların olduğunu kontrol et. |
 | Belgeler ve örnekler | Tüm bağlantılar açılmalı. Gerçek isim, arşiv adı, dizin, kimlik, adres, iç ağ bilgisi, olay zamanı, ekran görüntüsü ve gizli değer bulunmamalı. |
 
 ## Paylaşım öncesi

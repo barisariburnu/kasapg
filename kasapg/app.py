@@ -160,6 +160,10 @@ app.mount("/static", StaticFiles(directory=static))
 async def protect(request: Request, call_next):
     if request.method == "POST" and request.headers.get("X-KasaPG") != "1":
         return JSONResponse({"detail": "Geçersiz istek."}, status_code=403)
+    if request.method == "POST":
+        length = request.headers.get("content-length", "")
+        if not length.isdigit() or len(length) > 6 or int(length) > 65536:
+            return JSONResponse({"detail": "İstek boyutu geçersiz veya 64 KB sınırını aşıyor."}, status_code=413)
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
     response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"

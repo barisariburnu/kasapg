@@ -12,11 +12,11 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from psycopg.conninfo import make_conninfo
 
 from . import postgres
-from .source import Problem
+from .source import Problem, read_ssh_key
 
 FIELDS = {
     "storage": {"mode", "directory", "host", "port", "user", "ssh_key", "decryption_key",
-                "recursive", "scan_seconds", "stable_seconds"},
+                "recursive", "scan_seconds", "stable_seconds", "ssh_upload", "fingerprint"},
     "source": {"storage", "label", "target"},
     "target": {"host", "port", "user", "database", "schema", "sslmode", "password", "ca"},
 }
@@ -84,7 +84,6 @@ def validate(raw, previous=None):
             raise Problem("Yerel dizin köke göre, SFTP dizini mutlak olmalı.")
         if mode == "local":
             return row
-        private_file("ssh", field("ssh_key"))
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:-]*", field("host", limit=253)):
         raise Problem("Sunucu adı veya IP adresi geçersiz.")
     port = raw.get("port")
@@ -92,6 +91,26 @@ def validate(raw, previous=None):
         raise Problem("Port 1 ile 65535 arasında olmalı.")
     row["port"] = port
     field("user")
+    if kind == "storage":
+        mounted = field("ssh_key", False)
+        pin = field("fingerprint", False)
+        if pin and not re.fullmatch(r"SHA256:[A-Za-z0-9+/]{43}", pin):
+            raise Problem("Sunucunun SHA256 ile başlayan OpenSSH parmak izini girin.")
+        upload = raw.get("ssh_upload", "")
+        if not isinstance(upload, str) or len(upload) > 32768 or (mounted and upload):
+            raise Problem("Tek bir özel anahtar seçin. Dosya en fazla 32 KB olabilir.")
+        if mounted:
+            private_file("ssh", mounted)
+        else:
+            if not pin:
+                raise Problem("Sunucunun doğrulanmış SSH parmak izini girin.")
+            if not upload and previous and all(row[k] == previous.get(k) for k in
+                                               ("host", "port", "user", "fingerprint")):
+                upload = previous.get("ssh_upload", "")
+            if not upload:
+                raise Problem("Bu bağlantı için SSH özel anahtar dosyasını seçin.")
+            read_ssh_key(upload)
+            row["ssh_upload"] = upload
     if kind == "target":
         postgres.identifier(field("database"))
         if field("schema", False):
@@ -182,7 +201,8 @@ class Store:
         self.data = data
 
     def public(self):
-        return [{k: v for k, v in row.items() if k != "password"} for row in self.data.values()]
+        return [dict({k: v for k, v in row.items() if k not in ("password", "ssh_upload")},
+                     has_upload=bool(row.get("ssh_upload"))) for row in self.data.values()]
 
     def candidate(self, raw):
         key = raw.get("id", "")
@@ -227,7 +247,8 @@ class Store:
                     raise Problem("Yerel dizin izinli kökün dışında.")
             return dict(common, root=str(root))
         ssh_key = private_file("ssh", row.get("ssh_key"))
-        if not ssh_key:
+        if not ssh_key and not row.get("ssh_upload"):
             raise Problem("Depolama profilinde SSH anahtarı seçin.")
         return dict(common, root=row["directory"], host=row["host"], port=row["port"],
-                    user=row["user"], ssh_key=ssh_key, known_hosts=PRIVATE / "known_hosts")
+                    user=row["user"], ssh_key=ssh_key, known_hosts=PRIVATE / "known_hosts",
+                    ssh_upload=row.get("ssh_upload"), fingerprint=row.get("fingerprint"))

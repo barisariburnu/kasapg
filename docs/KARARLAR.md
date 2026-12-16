@@ -28,6 +28,10 @@ Tek bir genel kaynak ayarı birden fazla depolama alanının tarama ve anahtar t
 
 Tek Compose dosyası güven sınırlarını belirler. Ana makinedeki dizinlere erişim, yalnızca salt okunur bağlanan köklerle sınırlıdır. Bu kökleri değiştirmek konteynerin yeniden oluşturulmasını gerektirir. Profil eklemek veya düzenlemek için servisleri yeniden başlatmak gerekmez. Hazırlık servisi dış ağa çıkmaz ve web uygulamasıyla Unix soketi üzerinden konuşur. Uzak hazırlık sunucuları desteklenirse bu karar yeniden değerlendirilmelidir.
 
+## 007 · Tek kaynak akışı ve SSH dosyası
+
+Klasörü eklemek taramayı başlatır. Veritabanına görünen ad veya varsayılan hedef atama aynı kaynak satırından yapılır. İki kayıt tipini korumak mevcut profillerin dönüştürülmesini önler. Uzak bağlantıda operatör dosyayı yerel panel üzerinden seçebilir. Bu durumda bağımsız olarak doğrulanmış sunucu parmak izi zorunludur. Anahtar şifreli profilde saklanır. Tarayıcıya geri gönderilmez. Sunucuda yönetilen anahtarlar için salt okunur dizin seçeneği korunur.
+
 ## Yeni karar eklemek
 
 Sonraki numarayı, problemi, kararı, bedelini ve yeniden değerlendirme koşulunu ekle. Bir karar değiştiğinde önceki kaydı tarih ve yeni kayıt bağlantısıyla işaretle.

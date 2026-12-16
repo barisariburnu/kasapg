@@ -1,4 +1,7 @@
 import secrets
+import io
+import json
+import paramiko
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,7 +9,7 @@ from unittest.mock import patch
 
 from kasapg.profiles import Store, validate, target_dsn
 from kasapg.postgres import profile
-from kasapg.source import Problem, scan
+from kasapg.source import Problem, scan, connection
 
 
 class Profiles(unittest.TestCase):
@@ -39,6 +42,36 @@ class Profiles(unittest.TestCase):
             self.store.save(dict(self.storage, id=key, decryption_key="../outside"))
         with self.assertRaises(Problem):
             self.store.save(dict(self.storage, id=key, scan_seconds=1))
+
+    def test_uploaded_key_is_encrypted_scoped_and_pinned(self):
+        private = paramiko.RSAKey.generate(2048)
+        host = paramiko.RSAKey.generate(2048)
+        text = io.StringIO()
+        private.write_private_key(text)
+        remote = dict(self.storage, mode="sftp", directory="/", host="files.example.invalid",
+                      user="reader", port=22, fingerprint=host.fingerprint)
+        for invalid in (dict(ssh_upload="invalid"), dict(ssh_upload=text.getvalue(), fingerprint="")):
+            with self.assertRaises(Problem):
+                self.store.save(dict(remote, **invalid))
+        key = self.store.save(dict(remote, ssh_upload=text.getvalue()))
+        self.assertNotIn(b"PRIVATE KEY", self.store.path.read_bytes())
+        store = Store(self.root)
+        self.assertTrue(store.public()[0]["has_upload"])
+        self.assertNotIn("PRIVATE KEY", json.dumps(store.public()))
+        store.save(dict(remote, id=key, name="Renamed"))
+        with self.assertRaises(Problem):
+            store.save(dict(remote, id=key, host="other.example.invalid"))
+        with patch("kasapg.source.paramiko.SSHClient") as ssh:
+            client = ssh.return_value.__enter__.return_value
+            client.open_sftp.return_value.__enter__.return_value.normalize.return_value = "/"
+            with connection(store.config(key)):
+                policy = client.set_missing_host_key_policy.call_args.args[0]
+                policy.missing_host_key(client, remote["host"], host)
+                with self.assertRaises(Problem):
+                    policy.missing_host_key(client, remote["host"], private)
+                self.assertEqual(client.connect.call_args.kwargs["pkey"].fingerprint, private.fingerprint)
+        store.save(dict(self.storage, id=key))
+        self.assertNotIn("ssh_upload", store.data[key])
 
     def test_password_roundtrip_and_no_redirect(self):
         tid = self.store.save(self.target)

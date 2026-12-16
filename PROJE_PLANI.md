@@ -24,7 +24,7 @@ Web tarayıcısı sadece KasaPG ile konuşur. SSH bağlantısını uygulama aça
 
 ## 2. Kullanıcı akışı
 
-Operatör önce depolama alanını tanımlar. Depolamada bulunan her yedek grubunu bir kaynak profiliyle eşleyebilir. Hedef veritabanlarını tek sefer kaydeder, bağlantıyı sınar ve isteğe bağlı bir hedef şema belirler. Kaynak profiline bağlı varsayılan hedef, geri yükleme formunda otomatik seçilir. Operatör onaydan önce başka hedef seçebilir veya formdan ayrılmadan yeni bir hedef ekleyebilir. Mevcut kayıtlara bağlı profiller silinemez.
+Operatör Yedek kaynakları ekranında bir klasör tanımlar. Aynı satırdaki Veritabanı eşle işlemiyle her yedek grubuna görünen ad ve varsayılan hedef atayabilir. Hedef veritabanlarını tek sefer kaydeder, bağlantıyı sınar ve isteğe bağlı bir hedef şema belirler. Kaynak profiline bağlı varsayılan hedef, geri yükleme formunda otomatik seçilir. Operatör onaydan önce başka hedef seçebilir veya formdan ayrılmadan yeni bir hedef ekleyebilir. Mevcut kayıtlara bağlı profiller silinemez.
 
 Örneklerde temsili nesne adları kullanılmıştır.
 

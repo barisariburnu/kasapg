@@ -36,7 +36,7 @@
 | `POST /api/plans/{token}/approve` | Tek kullanımlık aktarım onayı |
 | `GET /api/jobs/{id}`, `GET /api/history` | Anlık iş durumu veya son 100 özet |
 
-POST çağrıları uygulama başlığını gerektirir. API çağrıları oturum çereziyle korunur. Erişim günlüklerinde URL ve çerez kaydı tutmayın. Ters proxy de onay belirtecini kaydetmemelidir.
+POST çağrıları uygulama başlığını ve en fazla 64 KB içerik uzunluğunu gerektirir. Özel SSH anahtarı yalnızca test ve kayıt isteğinde gönderilir. Yanıtta sadece kayıt durumu bulunur. Yüklenen anahtar bellekte ayrıştırılır. Bağlantı sırasında sunucu parmak izi doğrulanmadan kimlik doğrulamasına geçilmez. API çağrıları oturum çereziyle korunur. Erişim günlüklerinde URL ve çerez kaydı tutmayın. Ters proxy de onay belirtecini kaydetmemelidir.
 
 ## Hata sınırları
 

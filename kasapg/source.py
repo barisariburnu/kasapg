@@ -1,6 +1,8 @@
 """Read-only filesystem and SFTP catalog. Never send cryptographic metadata to the UI."""
 import base64
 import hashlib
+import hmac
+import io
 import json
 import os
 import posixpath
@@ -26,6 +28,24 @@ class Problem(Exception):
     """Operator-facing error with no credentials or data values."""
 
 
+def read_ssh_key(value):
+    for kind in (paramiko.Ed25519Key, paramiko.ECDSAKey, paramiko.RSAKey):
+        try:
+            return kind.from_private_key(io.StringIO(value))
+        except Exception:
+            continue
+    raise Problem("Anahtar okunamadı. Parolasız OpenSSH veya PEM özel anahtarı seçin.")
+
+
+class PinnedHost(paramiko.MissingHostKeyPolicy):
+    def __init__(self, fingerprint):
+        self.fingerprint = fingerprint
+
+    def missing_host_key(self, client, hostname, key):
+        if not hmac.compare_digest(key.fingerprint, self.fingerprint):
+            raise Problem("SSH sunucu parmak izi eşleşmedi. Bağlantı durduruldu.")
+
+
 @contextmanager
 def connection(config):
     if config["mode"] == "local":
@@ -35,10 +55,15 @@ def connection(config):
         yield root, None
         return
     with paramiko.SSHClient() as client:
-        client.load_host_keys(str(config["known_hosts"]))
-        client.set_missing_host_key_policy(paramiko.RejectPolicy())
+        if config.get("fingerprint"):
+            client.set_missing_host_key_policy(PinnedHost(config["fingerprint"]))
+        else:
+            client.load_host_keys(str(config["known_hosts"]))
+            client.set_missing_host_key_policy(paramiko.RejectPolicy())
+        auth = ({"pkey": read_ssh_key(config["ssh_upload"])} if config.get("ssh_upload")
+                else {"key_filename": str(config["ssh_key"])})
         client.connect(config["host"], port=config["port"], username=config["user"],
-                       key_filename=str(config["ssh_key"]), allow_agent=False, look_for_keys=False, timeout=10,
+                       **auth, allow_agent=False, look_for_keys=False, timeout=10,
                        auth_timeout=12, banner_timeout=12)
         with client.open_sftp() as sftp:
             sftp.get_channel().settimeout(45)

@@ -115,7 +115,7 @@ function render(files=false) {
     const empty=el('div','Görüntülenecek bir yedek yok.','message');
     if(!ofKind('storage').length) {
       empty.textContent='Yedekleri listelemek için yerel bir dizin veya SFTP sunucusu ekleyin.';
-      empty.append(btn('Depolama alanı ekle',()=>{page(false,true);showProfiles('storage');editProfile('storage');},'primary','folder'));
+      empty.append(btn('Yedek kaynağı ekle',()=>{page(false,true);showProfiles('storage');editProfile('storage');},'primary','folder'));
     }
     pane.append(empty);return;
   }
@@ -173,7 +173,7 @@ async function refresh(follow=true) {
   state=await api('/api'); signedIn(true);
   const current=$('group').value;
   const groups=state.profiles.filter(p=>p.kind==='source' && p.enabled);
-  $('group').replaceChildren(new Option('Tüm kaynaklar',''),...groups.map(p=>new Option(p.name,p.id)));
+  $('group').replaceChildren(new Option('Tüm veritabanları',''),...groups.map(p=>new Option(p.name,p.id)));
   if(groups.some(p=>p.id===current)) $('group').value=current;
   $('group').hidden=!groups.length;
   $('source').replaceChildren(icon('server'),document.createTextNode(state.items.length+' yedek · '+state.targets.length+' kayıtlı hedef'));
