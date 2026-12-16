@@ -20,9 +20,8 @@ function fillTargets(preferred) {
     const target=state.targets.find(p=>p.id===select.value);
     $('schema').value=target?.schema||selected.s.name;
     $('schemas').replaceChildren(...(schemaOptions.get(select.value)||[]).map(n=>new Option(n,n)));
-    $('prepare').disabled=!state.stage||!target;
+    $('prepare').disabled=!target;
     $('warning').textContent=!state.targets.length?'Devam etmek için bir hedef ekleyin.':
-      !state.stage?'Prova için hazırlık sunucusu yapılandırılmalı.':
       !target?'Etkin bir hedef seçin.':'';
   };
   select.onchange();
@@ -77,7 +76,7 @@ function editProfile(kind,row={}) {
       input.placeholder=options.hint||'';
     }
     if(options.type==='checkbox') {
-      input.checked=row.enabled??true; block.className='check'; block.prepend(input);
+      input.checked=row[key]??true; block.className='check'; block.prepend(input);
     } else {
       input.required=!options.optional;
       input.value=row[key]??options.value??'';
@@ -85,6 +84,10 @@ function editProfile(kind,row={}) {
     }
     fields.append(block);
     return input;
+  }
+  function keyFile(name,label,group,empty,required=false) {
+    const choices=[['',empty],...state.files[group].map(file=>[file,file])];
+    return field(name,label,{choices,optional:!required});
   }
   field('name','Profil adı',{length:80});
   if(kind==='source') {
@@ -107,9 +110,18 @@ function editProfile(kind,row={}) {
     const user=field('user','Kullanıcı adı');
     if(mode) {
       const dir=field('directory','Yedek dizini',{length:512});
+      const ssh=keyFile('ssh_key','SSH özel anahtarı','ssh','SSH anahtarı seçin',true);
+      const hint=el('p','SFTP için özel dizindeki ssh klasörüne anahtar, known_hosts dosyasına doğrulanmış sunucu kaydı ekleyin.');
+      fields.append(hint);
+      keyFile('decryption_key','Databasus anahtarı','databasus','Anahtarsız katalog');
+      const interval=field('scan_seconds','Tarama aralığı (sn)',{type:'number',value:300});
+      const stable=field('stable_seconds','Dosya bekleme süresi (sn)',{type:'number',value:60});
+      interval.min=30; stable.min=0; interval.max=stable.max=86400;
+      field('recursive','Alt dizinleri tara',{type:'checkbox'});
       function update() {
         const local=mode.value==='local';
-        for(const input of [host,port,user]) input.parentNode.hidden=input.disabled=local;
+        for(const input of [host,port,user,ssh]) input.parentNode.hidden=input.disabled=local;
+        hint.hidden=local||state.files.ssh.length>0;
         dir.required=!local;
         dir.placeholder=local?'İzinli kök için boş bırakın':'Mutlak uzak dizin';
       }
@@ -119,8 +131,11 @@ function editProfile(kind,row={}) {
       const pass=field('password','Parola',{type:'password',optional:!!row.id,length:4096,
         hint:row.id?'Değiştirmeyecekseniz boş bırakın':''});
       pass.autocomplete='new-password';
-      field('sslmode','TLS güvenliği',{choices:[['verify-full','Sertifika ve sunucu adı doğrulaması'],
+      const tls=field('sslmode','TLS güvenliği',{choices:[['verify-full','Sertifika ve sunucu adı doğrulaması'],
         ['require','Şifreli bağlantı'],['disable','Kapalı · yalnızca izole test ağı']],value:'verify-full'});
+      const ca=keyFile('ca','Sertifika otoritesi','ca','Sistem sertifikaları');
+      tls.onchange=()=>{ca.parentNode.hidden=ca.disabled=tls.value!=='verify-full'||!state.files.ca.length;};
+      tls.onchange();
       const schema=field('schema','Varsayılan hedef şema (isteğe bağlı)',{optional:true,length:63,hint:'Kaynak şema adını kullan'});
       const schemas=el('datalist'); schemas.id='editableSchemas'; fields.append(schemas);
       schema.setAttribute('list','editableSchemas');
@@ -133,6 +148,11 @@ function payload() {
   const fields=new FormData($('editForm'));
   const params={...editing,...Object.fromEntries(fields),enabled:fields.has('enabled')};
   if(fields.has('port')) params.port=Number(params.port);
+  if(params.kind==='storage') {
+    params.recursive=fields.has('recursive');
+    params.scan_seconds=Number(params.scan_seconds);
+    params.stable_seconds=Number(params.stable_seconds);
+  }
   return params;
 }
 async function changed(response) {

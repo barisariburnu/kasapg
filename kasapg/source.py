@@ -26,17 +26,8 @@ class Problem(Exception):
     """Operator-facing error with no credentials or data values."""
 
 
-def info():
-    mode = os.getenv("BACKUP_SOURCE", "local")
-    root = os.environ["BACKUP_DIR"]
-    if mode not in ("local", "sftp") or not root.strip():
-        raise Problem("BACKUP_SOURCE veya BACKUP_DIR geçersiz.")
-    return dict(mode=mode, root=root, host=os.getenv("SSH_HOST") if mode == "sftp" else None)
-
-
 @contextmanager
-def connection(config=None):
-    config = config or info()
+def connection(config):
     if config["mode"] == "local":
         root = Path(config["root"]).resolve(strict=True)
         if not root.is_dir():
@@ -44,22 +35,20 @@ def connection(config=None):
         yield root, None
         return
     with paramiko.SSHClient() as client:
-        client.load_host_keys(os.path.expanduser(os.getenv("SSH_KNOWN_HOSTS") or "~/.ssh/known_hosts"))
+        client.load_host_keys(str(config["known_hosts"]))
         client.set_missing_host_key_policy(paramiko.RejectPolicy())
-        key = os.getenv("SSH_KEY_FILE")
-        client.connect(config["host"], port=int(config.get("port") or os.getenv("SSH_PORT", "22")),
-                       username=config.get("user") or os.environ["SSH_USER"], key_filename=key or None,
-                       allow_agent=not key, look_for_keys=not key, timeout=10,
+        client.connect(config["host"], port=config["port"], username=config["user"],
+                       key_filename=str(config["ssh_key"]), allow_agent=False, look_for_keys=False, timeout=10,
                        auth_timeout=12, banner_timeout=12)
         with client.open_sftp() as sftp:
             sftp.get_channel().settimeout(45)
-            root = config["root"]
-            if not root.startswith("/") or sftp.normalize(root) != root.rstrip("/"):
+            root = config["root"].rstrip("/") or "/"
+            if not config["root"].startswith("/") or sftp.normalize(root) != root:
                 raise Problem("SFTP için doğrudan, mutlak bir dizin belirtin.")
-            yield root.rstrip("/"), sftp
+            yield root, sftp
 
 
-def walk(root, remote, prefix="", depth=0):
+def walk(root, remote, recursive, prefix="", depth=0):
     if depth > 32:
         raise Problem("Dizinler en fazla 32 düzey iç içe olabilir.")
     path = posixpath.join(root, prefix) if remote else root / prefix
@@ -75,8 +64,8 @@ def walk(root, remote, prefix="", depth=0):
         rel = posixpath.join(prefix, name)
         if stat.S_ISREG(attrs.st_mode):
             yield rel, attrs
-        elif stat.S_ISDIR(attrs.st_mode) and os.getenv("BACKUP_RECURSIVE", "true").lower() == "true":
-            yield from walk(root, remote, rel, depth + 1)
+        elif stat.S_ISDIR(attrs.st_mode) and recursive:
+            yield from walk(root, remote, recursive, rel, depth + 1)
 
 
 def checked(root, remote, rel):
@@ -121,12 +110,11 @@ def metadata(root, remote, rel):
         raise Problem("Metadata okunamadı.") from exc
 
 
-def scan(config=None):
+def scan(config):
     items = []
-    config = config or info()
-    storage = config.get("id", "legacy")
+    storage = config["id"]
     with connection(config) as (root, remote):
-        files = dict(walk(root, remote))
+        files = dict(walk(root, remote, config.get("recursive", True)))
         for rel, attrs in files.items():
             if rel.endswith(".metadata") and rel[:-9] in files:
                 continue
@@ -155,13 +143,13 @@ def scan(config=None):
                     meta, item["digest"] = metadata(root, remote, rel)
                     item["backup_id"] = meta.get("backupId")
                 age = time.time() - max(attrs.st_mtime, files.get(rel+".metadata", attrs).st_mtime)
-                if age < int(os.getenv("FILE_STABLE_SECONDS", "60")):
+                if age < config.get("stable_seconds", 60):
                     raise Problem("Yazılıyor olabilir. Bir sonraki taramayı bekleyin.")
                 if item["encrypted"]:
                     if str(meta.get("encryption")).lower() != "encrypted":
                         raise Problem("Şifreli yedeğin .metadata dosyası eksik veya uyumsuz.")
-                    if not os.getenv("DATABASUS_KEY_FILE"):
-                        raise Problem("İçeriği açmak için DATABASUS_KEY_FILE tanımlanmalı.")
+                    if not config.get("decryption_key"):
+                        raise Problem("Depolama profilinden bir Databasus anahtarı seçin.")
                 elif not prefix.startswith(b"PGDMP") or str(meta.get("encryption")).lower() == "encrypted":
                     raise Problem("Biçim desteklenmiyor veya metadata uyumsuz.")
             except Problem as exc:
@@ -200,7 +188,9 @@ def decrypt(stream, out, meta, master):
 
 
 @contextmanager
-def archive(item, work, snapshot=False, config=None):
+def archive(item, work, config, snapshot=False):
+    if item["storage"] != config["id"]:
+        raise Problem("Yedek farklı bir depolama alanında.")
     if item["reason"]:
         raise Problem(item["reason"])
     rel = item["file"]
@@ -227,7 +217,7 @@ def archive(item, work, snapshot=False, config=None):
             if remote:
                 src.prefetch(item["size"], max_concurrent_requests=32)
             if item["encrypted"]:
-                decrypt(src, target, meta, Path(os.environ["DATABASUS_KEY_FILE"]).read_bytes().strip())
+                decrypt(src, target, meta, config["decryption_key"].read_bytes().strip())
             else:
                 shutil.copyfileobj(src, target, 1024*1024)
             if src.tell() != item["size"]:

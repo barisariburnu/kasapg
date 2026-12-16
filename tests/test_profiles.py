@@ -1,4 +1,3 @@
-import os
 import secrets
 import tempfile
 import unittest
@@ -17,16 +16,29 @@ class Profiles(unittest.TestCase):
         self.root = Path(tmp.name)
         self.base = self.root / "archives"
         self.base.mkdir()
-        env = patch.dict(os.environ, BACKUP_DIR=str(self.base), BACKUP_SOURCE="local",
-                         PROFILE_KEY_DIR=str(self.root/"keys"), PROFILE_DB_FILE="",
-                         PROFILE_KEY_FILE="", FILE_STABLE_SECONDS="0")
-        env.start()
-        self.addCleanup(env.stop)
+        for path, value in (("BACKUPS", self.base), ("PRIVATE", self.root/"private")):
+            setting = patch("kasapg.profiles."+path, value)
+            setting.start()
+            self.addCleanup(setting.stop)
         self.store = Store(self.root)
         self.target = dict(kind="target", name="Sandbox", host="db.example.invalid",
                            port=5432, user="writer", database="demo", schema="copy",
                            password=secrets.token_urlsafe(28)+"' =\\")
         self.storage = dict(kind="storage", name="Local", mode="local", directory="")
+
+    def test_key_selection_is_scoped(self):
+        folder = self.root / "private" / "databasus"
+        folder.mkdir(parents=True)
+        (folder / "sample").write_bytes(secrets.token_bytes(32))
+        key = self.store.save(dict(self.storage, decryption_key="sample", recursive=False, stable_seconds=90))
+        conf = self.store.config(key)
+        self.assertEqual(conf["decryption_key"], folder / "sample")
+        self.assertFalse(conf["recursive"])
+        self.assertEqual(conf["stable_seconds"], 90)
+        with self.assertRaises(Problem):
+            self.store.save(dict(self.storage, id=key, decryption_key="../outside"))
+        with self.assertRaises(Problem):
+            self.store.save(dict(self.storage, id=key, scan_seconds=1))
 
     def test_password_roundtrip_and_no_redirect(self):
         tid = self.store.save(self.target)

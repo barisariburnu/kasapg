@@ -1,7 +1,6 @@
 """Single-operator pilot. One process owns the queue and short-lived plans."""
 import asyncio
 import json
-import os
 import secrets
 import tempfile
 import threading
@@ -10,77 +9,64 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import postgres, source
-from .profiles import Store, check_target, local_root, target_dsn
+from . import postgres, source, auth as credentials
+from .profiles import Store, check_target, available_files, PRIVATE, target_dsn
 from .source import Problem
 
-load_dotenv(interpolate=False)
 static = Path(__file__).parent / "static"
-work = Path(os.environ["WORK_DIR"]).resolve()
-work.mkdir(mode=0o700, parents=True, exist_ok=True)
-password_file = os.getenv("APP_PASSWORD_FILE")
-password = Path(password_file).read_text().strip() if password_file else os.getenv("APP_PASSWORD", "")
+work = Path("/work")
+keys = Path("/profile-keys")
+verifier = keys / "login.scrypt"
+stage = "host=/run/stage dbname=postgres user=postgres"
 pool = ThreadPoolExecutor(max_workers=1)
 lock = threading.RLock()
 sessions, jobs, plans, items, catalogs = {}, {}, {}, {}, {}
 history = work / "history.jsonl"
-scan_time = 0
+last_scans = {}
+failed_scans = {}
 scan_error = ""
 active = None
 store: Store
 
 
-def legacy_targets():
-    path = os.getenv("TARGETS_FILE")
-    return json.loads(Path(path).read_text(encoding="utf-8-sig")) if path else {}
-
-
 def targets():
-    choices = {p["id"]: p for p in store.data.values() if p["kind"] == "target" and p["enabled"]}
-    return [dict(id=k, name=p["name"], database=p["database"], schema=p["schema"]) for k,p in choices.items()] + [
-        dict(id="legacy:"+name, name=name, database="", schema="") for name in legacy_targets()]
+    return [dict(id=p["id"], name=p["name"], database=p["database"], schema=p["schema"])
+            for p in store.data.values() if p["kind"] == "target" and p["enabled"]]
 
 
 def resolve_target(key):
-    if key.startswith("legacy:"):
-        return legacy_targets().get(key[7:])
     row = store.data.get(key)
     if row and row["kind"] == "target" and row["enabled"]:
         return target_dsn(row)
 
 
-def storage_config(key):
-    if key == "legacy":
-        return source.info()
-    return store.config(key)
+def due(storage):
+    return storage["enabled"] and time.monotonic() - last_scans.get(storage["id"], -float("inf")) >= storage.get("scan_seconds", 300)
 
 
-def stage_dsn():
-    path = os.getenv("STAGE_DSN_FILE")
-    return Path(path).read_text().strip() if path else ""
-
-
-def refresh():
-    global items, scan_time, scan_error
-    storages = [p for p in store.data.values() if p["kind"] == "storage"]
-    if not storages and os.getenv("BACKUP_DIR"):
-        storages = [dict(id="legacy", enabled=True, name="Varsayılan")]
-    found, failed = [], []
+def refresh(automatic=False):
+    global items, scan_error
+    storages = [p for p in store.data.values() if p["kind"] == "storage" and p["enabled"]]
+    found = []
     for storage in storages:
-        if not storage["enabled"]:
+        key = storage["id"]
+        if automatic and not due(storage):
+            found.extend(r for r in items.values() if r["storage"] == key)
             continue
         try:
-            records = source.scan(storage_config(storage["id"]))
+            records = source.scan(store.config(key))
+            failed_scans.pop(key, None)
         except Exception:
-            failed.append(storage["name"])
+            failed_scans[key] = storage["name"]
             continue
+        finally:
+            last_scans[key] = time.monotonic()
         for row in records:
             src = next((p for p in store.data.values() if p["kind"] == "source" and
                         p["storage"] == storage["id"] and p["label"] == row["label"]), None)
@@ -95,7 +81,8 @@ def refresh():
         for key in list(catalogs):
             if items.get(key) != fresh.get(key):
                 catalogs.pop(key)
-        items, scan_time = fresh, time.time()
+        items = fresh
+        failed = list(failed_scans.values())
         scan_error = ("Erişilemeyen depolama alanları · " + ", ".join(failed)) if failed else ""
 
 
@@ -147,21 +134,17 @@ async def maintain():
         with lock:
             if any(time.time() >= p[3] for p in plans.values()):
                 discard()
-            if not active and time.time() - scan_time >= max(30, int(os.getenv("SCAN_INTERVAL_SECONDS","300"))):
-                submit("Dizin taraması", refresh)
-        await asyncio.sleep(30)
+            if not active and any(due(p) for p in store.data.values() if p["kind"] == "storage"):
+                submit("Dizin taraması", lambda: refresh(automatic=True))
+        await asyncio.sleep(5)
 
 
 @asynccontextmanager
 async def lifespan(app):
     global store
-    if len(password) < 16:
-        raise RuntimeError("Uygulama parolası en az 16 karakter olmalı.")
-    if local_root():
-        root = Path(local_root()).resolve()
-        if work.is_relative_to(root) or root.is_relative_to(work):
-            raise RuntimeError("WORK_DIR ve BACKUP_DIR ayrı dizinler olmalı.")
-    store = Store(work)
+    dbfile, keyfile = PRIVATE / "profile_database", PRIVATE / "profile_key"
+    store = Store(work, keys=keys, dbfile=dbfile if dbfile.is_file() else None,
+                  external=keyfile if keyfile.is_file() else None)
     timer = asyncio.create_task(maintain())
     yield
     timer.cancel()
@@ -200,24 +183,37 @@ def index():
 
 
 class Login(BaseModel):
-    password: str
+    password: str = Field(max_length=1024)
 
 
 @app.get("/session")
 def session(request: Request):
-    return {"active": sessions.get(request.cookies.get("session"), 0) > time.time()}
+    return {"active": sessions.get(request.cookies.get("session"), 0) > time.time(),
+            "setup": not verifier.exists()}
+
+
+@app.post("/setup")
+def setup(data: Login, request: Request, response: Response):
+    if request.url.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise HTTPException(403, "İlk kurulumu yerel panelden yapın.")
+    credentials.enroll(verifier, data.password)
+    return start_session(request, response)
 
 
 @app.post("/login")
-async def login(data: Login, response: Response):
-    if not secrets.compare_digest(data.password.encode(), password.encode()):
+async def login(data: Login, request: Request, response: Response):
+    if not await asyncio.to_thread(credentials.matches, verifier, data.password):
         await asyncio.sleep(1)
         raise HTTPException(401, "Parola hatalı.")
+    return start_session(request, response)
+
+
+def start_session(request, response):
     token = secrets.token_urlsafe(32)
     sessions.clear()
     sessions[token] = time.time() + 28800
     response.set_cookie("session", token, httponly=True, samesite="strict", max_age=28800,
-                        secure=os.getenv("COOKIE_SECURE","false").lower()=="true")
+                        secure=request.url.scheme == "https")
     return {"ok": True}
 
 
@@ -240,8 +236,8 @@ def logout(response: Response):
 def state():
     with lock:
         return dict(profiles=store.public(), items=[{k:v for k,v in obj.items() if k not in ("signature","digest")}
-                    for obj in items.values()], targets=targets(), stage=bool(stage_dsn()),
-                    scan_time=scan_time, error=scan_error, active=active)
+                    for obj in items.values()], targets=targets(), error=scan_error, active=active,
+                    files={g: available_files(g) for g in ("ca", "ssh", "databasus")})
 
 
 @app.post("/api/profiles/test", dependencies=protected)
@@ -289,6 +285,8 @@ def change_profile(data=None, key=None):
         discard()
         if kind == "target":
             return {"id": key}
+        last_scans.clear()
+        failed_scans.clear()
         items.clear()
         catalogs.clear()
         return {"id": key, **submit("Dizin taraması", refresh)}
@@ -333,8 +331,8 @@ def catalog(key: str):
 def inspect(key: str):
     item = item_by_id(key)
     def read():
-        config = storage_config(item["storage"])
-        with tempfile.TemporaryDirectory(dir=work, prefix="kasapg-job-") as tmp, source.archive(item, Path(tmp), config=config) as path:
+        config = store.config(item["storage"])
+        with tempfile.TemporaryDirectory(dir=work, prefix="kasapg-job-") as tmp, source.archive(item, Path(tmp), config) as path:
             result = postgres.inspect(path)
         catalogs[key] = result
     return submit("Katalog · " + item["label"], read)
@@ -355,18 +353,18 @@ def plan(data: Selection):
     item = item_by_id(data.backup)
     cat = catalogs.get(data.backup)
     target = resolve_target(data.profile)
-    if not cat or not target or not stage_dsn():
-        raise Problem("Katalog, hazırlık sunucusu veya hedef profili eksik.")
+    if not cat or not target:
+        raise Problem("Katalog veya hedef profili eksik.")
 
     def build():
         discard()
         tmp = tempfile.TemporaryDirectory(dir=work, prefix="kasapg-job-")
         folder = Path(tmp.name)
         try:
-            with source.archive(item, folder, snapshot=True, config=storage_config(item["storage"])) as path:
+            with source.archive(item, folder, store.config(item["storage"]), snapshot=True) as path:
                 if postgres.inspect(path)["fingerprint"] != cat["fingerprint"]:
                     raise Problem("Katalog değişti.")
-                result = postgres.prepare(path, cat, data.model_dump(), folder, stage_dsn(), target)
+                result = postgres.prepare(path, cat, data.model_dump(), folder, stage, target)
             token = secrets.token_hex(24)
             expires = time.time()+900
             with lock:

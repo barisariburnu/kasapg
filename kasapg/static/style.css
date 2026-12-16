@@ -31,6 +31,9 @@ dl div{display:grid;grid-template-columns:40% 60%;border-bottom:1px solid #e6eae
 dialog{max-height:90dvh;overflow:auto}dialog::backdrop{background:#12202f66}.dialogTitle{justify-content:space-between}.dialogTitle h2{font-size:23px}#close{font-size:25px;padding:0 8px}dialog p,#login p{margin:14px 0;color:var(--muted);overflow-wrap:anywhere}.check{display:flex;gap:10px}.check input{min-height:18px;width:18px;margin:0;accent-color:var(--accent)}
 #history{padding:16px 24px}#history div{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding:14px 0;gap:14px;flex-wrap:wrap}
 aside .search{width:auto}
+#fields p,#fields label:has([name="ssh_key"],[name="decryption_key"],[name="ca"]){grid-column:1/-1}
+#fields p{font-size:14px;margin:0}
+#login #setupHint{color:var(--muted);font-size:15px}
 #group{margin:0 11px 12px;width:calc(100% - 22px)}
 #manager{background:white;border-radius:12px;border:1px solid var(--line);padding:10px 24px 24px}
 .managerTitle,.record,.actions{display:flex;align-items:center;gap:12px}

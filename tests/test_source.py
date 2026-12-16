@@ -1,7 +1,6 @@
 import base64
 import hashlib
 import json
-import os
 import secrets
 import struct
 import tempfile
@@ -24,10 +23,36 @@ class Catalog(unittest.TestCase):
         self.key = secrets.token_bytes(32).hex().encode()
         keyfile = self.root / "test_key"
         keyfile.write_bytes(self.key)
-        env = patch.dict(os.environ, BACKUP_SOURCE="local", BACKUP_DIR=str(self.backups),
-                         FILE_STABLE_SECONDS="0", DATABASUS_KEY_FILE=str(keyfile))
-        env.start()
-        self.addCleanup(env.stop)
+        self.config = dict(mode="local", id="test", root=str(self.backups), stable_seconds=0,
+                           decryption_key=keyfile)
+
+    def test_no_implicit_source(self):
+        with self.assertRaises(TypeError):
+            source.scan()
+
+    def test_sftp_root_and_host_verification(self):
+        config = dict(mode="sftp", root="/", host="files.example.invalid", port=22,
+                      user="reader", known_hosts="known_hosts", ssh_key="key")
+        with patch.object(source.paramiko, "SSHClient") as ssh:
+            client = ssh.return_value.__enter__.return_value
+            remote = client.open_sftp.return_value.__enter__.return_value
+            remote.normalize.return_value = "/"
+            with source.connection(config) as (root, _):
+                self.assertEqual(root, "/")
+            client.load_host_keys.assert_called_once_with("known_hosts")
+            policy = client.set_missing_host_key_policy.call_args.args[0]
+            self.assertIsInstance(policy, source.paramiko.RejectPolicy)
+            with self.assertRaises(source.Problem):
+                with source.connection(dict(config, root="/elsewhere")):
+                    self.fail("Unexpected remote path")
+
+    def test_storage_options(self):
+        sub = self.backups / "sub"
+        sub.mkdir()
+        (sub / "sample").write_bytes(b"PGDMPtest")
+        self.assertEqual(source.scan(dict(self.config, recursive=False)), [])
+        row, = source.scan(dict(self.config, stable_seconds=60))
+        self.assertIn("Yazılıyor", row["reason"])
 
     def pair(self):
         ident = str(uuid.uuid4())
@@ -47,41 +72,40 @@ class Catalog(unittest.TestCase):
 
     def test_encrypted_pair(self):
         self.pair()
-        row, = source.scan()
+        row, = source.scan(self.config)
         self.assertTrue(row["paired"] and row["encrypted"])
         self.assertNotIn("encryptionIV", row)
-        with source.archive(row, self.root) as path:
+        with source.archive(row, self.root, self.config) as path:
             self.assertEqual(path.read_bytes(), b"PGDMPexample")
 
     def test_locked_can_list(self):
         self.pair()
-        with patch.dict(os.environ, DATABASUS_KEY_FILE=""):
-            row, = source.scan()
-            self.assertIn("DATABASUS_KEY_FILE", row["reason"])
+        row, = source.scan(dict(self.config, decryption_key=None))
+        self.assertIn("anahtar", row["reason"])
 
     def test_corrupt_chunk(self):
         archive = self.pair()
         archive.write_bytes(archive.read_bytes()[:-1])
         with self.assertRaises(source.Problem):
-            with source.archive(source.scan()[0], self.root):
+            with source.archive(source.scan(self.config)[0], self.root, self.config):
                 self.fail("Bad authentication accepted")
 
     def test_missing_and_changed_metadata(self):
         meta = self.pair().with_suffix(".metadata")
-        row, = source.scan()
+        row, = source.scan(self.config)
         meta.write_text("{}")
         with self.assertRaises(source.Problem):
-            with source.archive(row, self.root):
+            with source.archive(row, self.root, self.config):
                 self.fail()
         meta.unlink()
-        self.assertTrue(source.scan()[0]["reason"])
+        self.assertTrue(source.scan(self.config)[0]["reason"])
 
     def test_local_and_orphan(self):
         path = self.backups / "sub"
         path.mkdir()
         (path/"sample").write_bytes(b"PGDMPtest")
         (self.backups/"missing.metadata").write_text("{}")
-        rows = source.scan()
+        rows = source.scan(self.config)
         self.assertEqual(len(rows), 2)
         self.assertEqual(sum(bool(i["reason"]) for i in rows), 1)
         with self.assertRaises(source.Problem):

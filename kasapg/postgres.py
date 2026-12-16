@@ -29,7 +29,7 @@ def run(tool, args, db=None):
     try:
         result = subprocess.run([tool, *args], env=env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                timeout=int(os.getenv("COMMAND_TIMEOUT", "3600")))
+                                timeout=3600)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise Problem(f"{tool} başlatılamadı veya zaman aşımına uğradı.") from exc
     if result.returncode:

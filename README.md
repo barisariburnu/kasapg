@@ -6,74 +6,51 @@ KasaPG, Databasus tarafından alınmış PostgreSQL yedeklerinden tek tablo veya
 
 ## İlk çalıştırma
 
-Docker Compose ve Linux konteyner desteği gerekir. Önce yalnızca katalog ekranını çalıştırabilirsiniz. Hedef sunucu veya Databasus anahtarı bu aşamada gerekmez.
-
-1. Depo dışında üç ayrı konum hazırlayın. Yapılandırma dosyası, salt okunur yedek dizini ve özel dosyalar dizini birbirinden ayrı olmalıdır. Yedek dizini olarak kaynak kod klasörünü seçmeyin.
-2. [.env.example](.env.example) şablonunu depo dışında `kasapg.env` adıyla saklayın. `SECRETS_DIR` yalnızca KasaPG’ye ayrılmış özel dizini göstermelidir. Bu dizindeki `app_password` dosyasına parola yöneticisiyle üretilmiş en az 16 karakterlik benzersiz bir parola koyun. Dosyaları yalnızca işletmeci ve konteynerdeki uygulama kullanıcısı okuyabilmelidir. Diğer kullanıcılara okuma izni açmayın.
-3. Aşağıdaki kaynak türlerinden birini seçin. Komutları proje kökünden çalıştırın. Örnek yollardaki `/example` bölümünü kendi dış yapılandırma konumunuzla değiştirin. Windows üzerinde mutlak yolları ileri eğik çizgiyle yazabilirsiniz.
-4. [Yerel paneli açın](http://127.0.0.1:8080) ve uygulama parolasıyla giriş yapın. Başka makineden erişim için kurumunuzun doğrulanmış TLS geçidini veya SSH tünelini kullanın. HTTPS geçidinde `COOKIE_SECURE=true` seçin. Paneli doğrudan internete açmayın.
-
-## Profillerle çalışma
-
-**Profiller → Hedefler → Hedef veritabanı ekle** ekranından sunucu, port, kullanıcı, parola, veritabanı ve TLS tercihini bir kez kaydedin. Aynı sunucudaki farklı veritabanları için ayrı profil oluşturun. “Bağlantıyı test et” işlemi seçilen veritabanına bağlanır ve oluşturma yetkiniz bulunan şemaları önerir. İsterseniz varsayılan hedef şemayı belirtin. Uzak bağlantılarda sunucu adı doğrulamasını kullanın. Özel sertifika otoritesi için `TARGET_CA_FILE` tanımlayın.
-
-1. **Depolama alanları** sekmesinde yerel kökü, alt dizinini veya SFTP sunucusunu kaydedin. Yerel kök için dizin alanı boş kalabilir. Birden fazla depolama alanı tanımlanabilir. Uzak bağlantılar kurulumun SSH anahtarını ve doğrulanmış sunucu anahtarları dosyasını kullanır.
-2. **Kaynaklar** sekmesinde depolama alanı ve taramada bulunan yedek grubunu seçin. Grup, Databasus dosya adından tarih ve kimlik çıkarılarak elde edilen etikettir. Sıradan bir dump için listede görünen tam etiketi kullanın. Eşleme büyük/küçük harfe duyarlıdır. Varsayılan hedef seçin veya kararı her aktarıma bırakın.
-3. **Yedekler** ekranında kaynağa göre filtreleyin. Eşlenmemiş dosyalar tüm kaynaklar listesinde kalır. Bir tablo veya şema seçip geri yükleme planını açın. Kayıtlı varsayılanlar forma gelir. Bunları o işlem için değiştirebilir veya **Hedef veritabanı ekle** ile seçimden ayrılmadan yeni hedef oluşturabilirsiniz.
-4. **Düzenle** ile adı, varsayılan şemayı veya etkinlik durumunu değiştirebilirsiniz. Boş parola mevcut değeri korur. Sunucu, port, kullanıcı, veritabanı veya TLS değişirse parola yeniden istenir. Kayıtlı parola arayüze dönmez. Bir kaynakta kullanılan depolama veya hedefi silmeden önce bağlantısını kaldırın. Profil değişiklikleri bekleyen onayları geçersiz kılar.
-
-### Profil verisinin saklanması
-
-Profil alanları ve parolalar AES-256-GCM ile şifrelenir. Varsayılan kurulumda şifreli kayıtlar `scratch`, rastgele anahtar ayrı `profile_keys` Docker biriminde kalır. İkisini ayrı ve erişim denetimli biçimde yedekleyin. Birimleri silmek veya anahtarı kaybetmek profilleri kullanılamaz hale getirebilir. Uygulamayı ilk başlatmadan önce `PROFILE_KEY_FILE` ile tam 32 rastgele bayttan oluşan harici anahtar sağlanabilir. Bu anahtar Databasus anahtarından bağımsızdır.
-
-Kayıtları ayrı bir uygulama PostgreSQL veritabanında saklamak için `PROFILE_DB_FILE` içinde tek satırlık libpq bağlantı tanımı sağlayın. KasaPG `kasapg_profiles` tablosunu oluşturur ve şifreli içeriği burada saklar. Uygulama veritabanı için ayrı bir rol kullanın. Depolama yöntemini değiştirmek mevcut kayıtları otomatik taşımaz. İlk kurulumda yöntemi seçin. Tek yazıcı ve tek uygulama süreci kullanın.
-
-### Aynı sunucu veya yerel yedek klasörü
-
-`BACKUP_SOURCE=local` ve `BACKUP_DIR` için makinedeki mutlak yedek yolunu tanımlayın. Yerel ek Compose dosyası dizini salt okunur olarak bağlar. Dizin bulunamazsa başlatma başarısız olur.
+Linux konteynerleri destekleyen Docker Compose ile proje kökünde çalıştırın. Ek Compose dosyası veya `.env` gerekmez.
 
 ```sh
-docker compose --env-file /example/config/kasapg.env -f compose.yaml -f compose.local.yaml up -d --build
+docker compose up -d --build --wait
 ```
 
-### Farklı sunucu veya geliştirici bilgisayarından SFTP
+[Yerel paneli açın](http://127.0.0.1:8080). İlk açılışta en az 16 karakterli benzersiz bir parola oluşturun. İlk kurulumu güvenilir bir bilgisayarda hemen tamamlayın. Uygulama yalnızca yerel arabirimde yayımlanır. Uzak sunucuya kurduysanız panele SSH tüneliyle erişin. Paneli doğrudan internete açmayın.
 
-`BACKUP_SOURCE=sftp` seçin ve `BACKUP_DIR` değerini başlangıçta boş bırakın. Sunucu, port, kullanıcı ve mutlak uzak dizini **Profiller → Depolama alanları** ekranına girin. Salt okunur ve dizinle sınırlandırılmış bir hesap kullanın. Özel dizindeki `source_key` ve `known_hosts` dosyalarını hazırlayın. Sunucu parmak izini güvenilir bir kanaldan doğrulayın. Şablondaki `SSH_KEY_FILE` ile `SSH_KNOWN_HOSTS` satırlarını etkinleştirin. Yalnız SFTP kullanıyorsanız yerel ek dosyayı kullanmayın.
+`docker compose stop` ile durdurun, `docker compose start` ile yeniden başlatın. Kalıcı birimleri koruyun. `down -v` profil kayıtlarını, anahtarları ve Docker birimlerindeki verileri silebilir.
 
-Eski kurulumlarda kayıtlı depolama yokken dış yapılandırmadaki kaynak taranır. İlk depolama profilinden itibaren sadece kayıtlı etkin alanlar taranır. Son alan silinirse yapılandırılmış eski kaynak yeniden görünür. Aynı anda yerel ve SFTP kullanmak için yerel ek dosyayla başlatıp her iki alanı da panelde ekleyin.
+## Profiller
 
-```sh
-docker compose --env-file /example/config/kasapg.env -f compose.yaml up -d --build
-```
+1. **Depolama alanları** sekmesinde yerel veya SFTP erişimi seçin. Her alanın dizini, alt dizin seçimi, tarama aralığı ve yeni dosyalar için bekleme süresi ayrıdır. Varsayılan aralık 300 saniye, bekleme 60 saniyedir. Bekleme, dosyanın eksiksiz olduğunu kanıtlamaz. **Bağlantıyı test et** ile bulunan dosya sayısını kontrol edin.
+2. **Hedefler** sekmesinde mevcut bir PostgreSQL 16 veritabanını kaydedin. Süper kullanıcı kullanmayın. Hedef rolüne gerekli oluşturma yetkilerini verin. Uzak bağlantılarda sertifika ve sunucu adı doğrulamasını açık tutun. Bağlantıyı sınayarak yazılabilir şemaları görün ve isterseniz varsayılan şemayı seçin.
+3. **Kaynaklar** sekmesinde depolamayı, taramada bulunan yedek grubunu ve isteğe bağlı varsayılan hedefi seçin. Bir depolamada birden fazla veritabanı bulunabilir. Eşlenmeyen yedekler tüm kaynaklar görünümünde kalır.
+4. **Yedekler** ekranında yedeği açın, şemayı veya tabloyu seçin. **Geri yüklemeyi planla** ile hedefi, yeni adı ve veri kapsamını kontrol edin. Hedefi değiştirebilir veya buradan yeni bir hedef ekleyebilirsiniz. **Prova başlat** seçeneği hedefe yazmaz. Sonucu ve satır sayılarını kontrol ettikten sonra aktarımı onaylayın. Onay 15 dakika geçerlidir ve tek kullanımlıktır.
 
-Her iki kurulumda da aynı seçeneklerle `up -d --build` yerine `down` kullanarak servisleri durdurabilirsiniz. Bu komut harici yedekleri silmez.
+Hedef düzenlerken boş parola mevcut değeri korur. Bağlantı adresi, kullanıcı, veritabanı veya TLS ayarları değişirse parola yeniden istenir. Kayıtlı parola arayüze dönmez. Kullanılan profili silmeden önce kaynakla ilişkisini kaldırın. Profil değişiklikleri bekleyen onayları geçersiz kılar.
 
-## Katalog ve şifreleme
+## Docker’ın dosya erişimi
 
-- Tarama başlangıçta ve `SCAN_INTERVAL_SECONDS` aralığında çalışır. Alt klasörler `BACKUP_RECURSIVE` ile yönetilir. `FILE_STABLE_SECONDS`, yeni yazılmış dosyalar için asgari bekleme süresidir. Tek başına bütünlük garantisi vermez.
-- Uzantısız dosya ve aynı adın sonuna eklenen `.metadata` tek kayıt olur. Tek başına kalan metadata ve desteklenmeyen biçimler nedenleriyle gösterilir. Dosya zamanları tarayıcı saat diliminde, arşiv başlığı araçtan geldiği biçimde gösterilir.
-- Şifreli yedekler anahtar olmadan listelenebilir. İçeriği açmak için kurulumun yetkili Databasus anahtarını yalnızca uygulamanın özel dizininde `databasus_key` olarak sağlayın. Şablondaki `DATABASUS_KEY_FILE` satırını etkinleştirin. Anahtarı koda, tarayıcıya veya sohbete girmeyin. Bu anahtarı ayrı bir makineye aktarmak istemiyorsanız uygulamayı kaynak makinede çalıştırıp panele güvenli bağlantıyla erişin.
-- SFTP’de seçimden önce yalnızca dosya bilgileri, imza ve metadata okunur. “İçeriği aç” seçilen dosyayı geçici alana aktarır. Prova için dosya tekrar okunur. Aynı anda kaynak kopyası, aktarım paketi, SQL çıktısı ve ayrı hazırlık veritabanları için yeterli disk gerekir.
-- [Databasus kurtarma kılavuzu](https://databasus.com/how-to-recover-without-databasus/) ve [PostgreSQL arşiv aracı](https://www.postgresql.org/docs/16/app-pgrestore.html) biçim ve güven varsayımlarını açıklar.
+Varsayılan kurulum iki boş Docker birimi bağlar. Konteynerin ana makinedeki dosyalara erişmesi gerekiyorsa yalnızca gerekli dizinleri proje dışında hazırlayın. Aşağıdaki isteğe bağlı değerler sadece Docker'ın hangi dizinleri salt okunur bağlayacağını belirler. Bunları kabukta tanımlayıp aynı `up` komutunu çalıştırın. Sonraki `up` çağrılarında aynı yolları kullanın.
 
-## Geri yüklemeyi etkinleştirme
+| Docker değişkeni | Konteynerdeki dizin | Kullanım |
+|---|---|---|
+| `KASAPG_BACKUPS` | `/backups` | Yerel yedeklerin mutlak kök yolu. Profilde kök için alanı boş bırakın veya göreli alt dizin yazın. |
+| `KASAPG_PRIVATE` | `/run/private` | Yalnızca KasaPG’ye ayrılmış, erişimi sınırlı özel dosyaların mutlak kök yolu. |
 
-Özel dizinde hazırlık sunucusunun bağlantı dosyasını oluşturun. Şablondaki `STAGE_DSN_FILE` satırını etkinleştirip uygulamayı yeniden oluşturun. Hedef eklemek ve bağlantıyı test etmek için hazırlık sunucusu gerekmez. Prova ve aktarım için gereklidir.
+- **SFTP** için özel dizindeki `ssh/` klasörüne özel anahtarı, `known_hosts` dosyasına güvenilir bir kanaldan doğrulanmış sunucu kaydını koyun. Profilde anahtarı seçin ve mutlak uzak dizini girin. Salt okunur, dizinle sınırlı bir hesap kullanın.
+- **Şifreli Databasus yedekleri** anahtarsız listelenebilir. İçerik için yetkili anahtarı özel dizindeki `databasus/` klasöründen seçin. **Özel sertifika otoriteleri** için `ca/` kullanın. Tarayıcıya özel anahtar içeriği girmeyin.
+- Uzantısız dosya ile aynı adın sonuna eklenen `.metadata` tek kayıt olur. Eksik veya uyumsuz dosyalar nedenleriyle gösterilir. Uzak arşivin tamamı içerik açıldığında ve prova sırasında okunur. Kopya, SQL çıktısı, paket ve hazırlık veritabanları için disk alanı ayırın.
 
-- `stage` tek satırlık libpq bağlantı tanımı içerir. Yalıtılmış PostgreSQL 16 hazırlık sunucusu geçici veritabanları oluşturup kaldırabilmelidir. Mekânsal arşivler için PostGIS kurulumu ve geçici veritabanında etkinleştirme yetkisi gerekir. Bu sunucunun dış ağ ve hedef sistem erişimini kapatın.
-- `TARGETS_FILE` eski kurulumlar için isteğe bağlıdır. `targets.json` içindeki profiller geri yükleme formunda salt okunur seçeneklerdir. Yeni hedefleri panelden ekleyin. Hedef süper kullanıcı olamaz. Hedef rolüne yalnızca gerekli oluşturma yetkilerini verin. Hedefi hazırlık sunucusundan ayırın. Örnekler gerçek bağlantı veya parola içermez.
+## Kalıcı kayıtlar ve geçiş
 
-```text
-host=stage.example.invalid dbname=demo user=builder sslmode=verify-full sslrootcert=/run/private/ca.crt
-```
+Profiller AES-256-GCM ile şifrelenir. Şifreli kayıtlar `scratch`, otomatik üretilen anahtar ve tuzlanmış scrypt parola doğrulayıcısı `profile_keys` biriminde saklanır. Birimleri ayrı ve erişim denetimli yedekleyin. Anahtar kaybı profil kayıtlarını kullanılamaz hâle getirir.
 
-```json
-{
-  "Deneme / demo": "host=target.example.invalid dbname=demo user=writer sslmode=verify-full sslrootcert=/run/private/ca.crt"
-}
-```
+İsteğe bağlı harici anahtar için özel dizinde `profile_key` (32 rastgele bayt), harici profil veritabanı için `profile_database` (tek satırlık libpq bağlantı tanımı) kullanılabilir. Uygulama veritabanında ayrı bir role ve `kasapg_profiles` tablosuna ihtiyaç vardır. Uygulama yetkisi varsa tabloyu oluşturur. Depolama yöntemi değiştiğinde otomatik taşıma yapılmaz.
 
-**Operatör akışı** — Yedeği seçin, şema satırına veya içindeki tabloya tıklayın, “Geri yüklemeyi planla” düğmesini kullanın. Hedef profili, şema, gerekirse tablo adı ve yapı seçeneğini belirleyin. Prova sonucundaki hedefi ve satır sayılarını kontrol edin. Onay 15 dakika geçerlidir ve tek kullanımlıktır. Mevcut tabloya yazılmaz. Sonuç belirsizse aynı işlemi yinelemeden hedefteki durumu inceleyin.
+**Önceki sürümden geçişte** mevcut birimleri ve harici anahtarınızı koruyun. Varsa harici profil deposunu ve aynı anahtarı ilk başlatmadan önce yukarıdaki adlarla bağlayın. Eski ortam değişkenleriyle veya JSON dosyasıyla tanımlanmış bağlantılar otomatik aktarılmaz. Bunları panelden kaydedin. Önceden kaydedilmiş profillerde SSH anahtarını, şifre çözme anahtarını ve özel sertifikayı yeniden seçin.
+
+## Hazırlık ve test
+
+Compose ağ erişimi kapalı PostgreSQL 16 ve PostGIS hazırlık servisini otomatik başlatır. Web uygulaması yalnızca yerel Unix soketiyle bağlanır. Hedef ayrı bir PostgreSQL sunucusudur.
+
+`docker compose --profile demo up -d --build --wait` ek bir PostgreSQL deneme sunucusu başlatır. Ana makineye veritabanı portu açmaz. Yeni kurulumda bu sunucu boştur. Örnek yedek, hedef hesabı ve profiller pakete dahil değildir. Bu servisle çalışırken durdurma ve başlatma komutlarında da `--profile demo` kullanın. `tests/compose.yaml` yalnızca otomatik entegrasyon testlerine aittir.
 
 ## Pilot sınırları
 

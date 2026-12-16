@@ -15,12 +15,31 @@ from . import postgres
 from .source import Problem
 
 FIELDS = {
-    "storage": {"mode", "directory", "host", "port", "user"},
+    "storage": {"mode", "directory", "host", "port", "user", "ssh_key", "decryption_key",
+                "recursive", "scan_seconds", "stable_seconds"},
     "source": {"storage", "label", "target"},
-    "target": {"host", "port", "user", "database", "schema", "sslmode", "password"},
+    "target": {"host", "port", "user", "database", "schema", "sslmode", "password", "ca"},
 }
-ENDPOINT = ("host", "port", "user", "database", "sslmode")
+ENDPOINT = ("host", "port", "user", "database", "sslmode", "ca")
 CONTEXT = b"kasapg-profiles-v1"
+BACKUPS = Path("/backups")
+PRIVATE = Path("/run/private")
+
+
+def available_files(group):
+    folder = PRIVATE / group
+    if not folder.is_dir() or folder.is_symlink():
+        return []
+    return sorted(p.name for p in folder.iterdir() if not p.is_symlink() and p.is_file()
+                  and re.fullmatch(r"[\w-][\w.-]{0,127}", p.name))
+
+
+def private_file(group, name):
+    if not name:
+        return None
+    if name not in available_files(group):
+        raise Problem("Seçilen anahtar veya sertifika dosyası kullanılamıyor.")
+    return PRIVATE / group / name
 
 
 def validate(raw, previous=None):
@@ -48,6 +67,15 @@ def validate(raw, previous=None):
         return row
 
     if kind == "storage":
+        row["recursive"] = raw.get("recursive", True)
+        if type(row["recursive"]) is not bool:
+            raise Problem("Alt dizin seçimi geçersiz.")
+        for key, default, lower in (("scan_seconds", 300, 30), ("stable_seconds", 60, 0)):
+            value = raw.get(key, default)
+            if type(value) is not int or not lower <= value <= 86400:
+                raise Problem("Tarama veya bekleme süresi geçersiz.")
+            row[key] = value
+        private_file("databasus", field("decryption_key", False))
         mode = field("mode")
         directory = field("directory", mode == "sftp", 512)
         if mode not in ("local", "sftp") or "\\" in directory or ":" in directory or ".." in directory.split("/"):
@@ -55,9 +83,8 @@ def validate(raw, previous=None):
         if (mode == "sftp") != PurePosixPath(directory).is_absolute():
             raise Problem("Yerel dizin köke göre, SFTP dizini mutlak olmalı.")
         if mode == "local":
-            if not local_root():
-                raise Problem("Önce izinli yerel yedek kökünü bağlayın.")
             return row
+        private_file("ssh", field("ssh_key"))
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:-]*", field("host", limit=253)):
         raise Problem("Sunucu adı veya IP adresi geçersiz.")
     port = raw.get("port")
@@ -71,10 +98,11 @@ def validate(raw, previous=None):
             postgres.identifier(row["schema"])
         if field("sslmode", default="verify-full") not in ("verify-full", "require", "disable"):
             raise Problem("TLS ayarı geçersiz.")
+        private_file("ca", field("ca", False))
         password = raw.get("password", "")
         if not isinstance(password, str) or len(password) > 4096 or "\0" in password:
             raise Problem("Parola biçimi geçersiz.")
-        if not password and previous and all(row[k] == previous[k] for k in ENDPOINT):
+        if not password and previous and all(row[k] == previous.get(k, "") for k in ENDPOINT):
             password = previous["password"]
         if not password:
             raise Problem("Yeni veya bağlantı bilgileri değişen hedef için parola girin.")
@@ -82,15 +110,10 @@ def validate(raw, previous=None):
     return row
 
 
-def local_root():
-    return os.getenv("LOCAL_BACKUP_ROOT") or (
-        os.getenv("BACKUP_DIR") if os.getenv("BACKUP_SOURCE", "local") == "local" else None)
-
-
 def target_dsn(row):
     params = {k: row[k] for k in ("host", "port", "user", "password", "sslmode")}
-    if row["sslmode"] == "verify-full" and os.getenv("TARGET_CA_FILE"):
-        params["sslrootcert"] = os.environ["TARGET_CA_FILE"]
+    if row["sslmode"] == "verify-full":
+        params["sslrootcert"] = str(private_file("ca", row.get("ca")) or "/etc/ssl/certs/ca-certificates.crt")
     return make_conninfo(dbname=row["database"], **params)
 
 
@@ -109,9 +132,8 @@ def check_target(row):
 
 
 class Store:
-    def __init__(self, work):
+    def __init__(self, work, *, dbfile=None, keys=None, external=None):
         self.path = work / "profiles.enc"
-        dbfile = os.getenv("PROFILE_DB_FILE")
         self.db = Path(dbfile).read_text().strip() if dbfile else None
         if dbfile and not self.db:
             raise Problem("Profil veritabanı bağlantı dosyası boş.")
@@ -122,11 +144,10 @@ class Store:
                 blob = bytes(row[0]) if row else None
         else:
             blob = self.path.read_bytes() if self.path.exists() else None
-        external = os.getenv("PROFILE_KEY_FILE")
         if external:
             key = Path(external).read_bytes()
         else:
-            folder = Path(os.getenv("PROFILE_KEY_DIR") or work / "keys")
+            folder = keys or work / "keys"
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             path = folder / "profiles.key"
             if not path.exists() and blob is None:
@@ -194,15 +215,19 @@ class Store:
 
     def config(self, key, candidate=None):
         row = candidate or self.data[key]
+        common = dict(mode=row["mode"], id=key, recursive=row.get("recursive", True),
+                      stable_seconds=row.get("stable_seconds", 60),
+                      decryption_key=private_file("databasus", row.get("decryption_key")))
         if row["mode"] == "local":
-            if not local_root():
-                raise Problem("Yerel yedek kökü bağlı değil.")
-            base = Path(local_root()).resolve(strict=True)
+            base = BACKUPS.resolve(strict=True)
             root = base
             for part in PurePosixPath(row["directory"]).parts:
                 root /= part
                 if root.is_symlink() or root.is_junction() or not root.resolve().is_relative_to(base):
                     raise Problem("Yerel dizin izinli kökün dışında.")
-            return dict(mode="local", id=key, root=str(root))
-        return dict(mode="sftp", id=key, root=row["directory"], host=row["host"],
-                    port=row["port"], user=row["user"])
+            return dict(common, root=str(root))
+        ssh_key = private_file("ssh", row.get("ssh_key"))
+        if not ssh_key:
+            raise Problem("Depolama profilinde SSH anahtarı seçin.")
+        return dict(common, root=row["directory"], host=row["host"], port=row["port"],
+                    user=row["user"], ssh_key=ssh_key, known_hosts=PRIVATE / "known_hosts")

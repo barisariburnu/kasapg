@@ -10,35 +10,60 @@ services:
     security_opt: [no-new-privileges:true]
     tmpfs:
       - /tmp:mode=1777
-    environment:
-      APP_PASSWORD_FILE: /run/private/app_password
-      COOKIE_SECURE: ${COOKIE_SECURE:-false}
-      BACKUP_SOURCE: ${BACKUP_SOURCE:-local}
-      BACKUP_DIR: ${BACKUP_DIR:-}
-      PROFILE_KEY_FILE: ${PROFILE_KEY_FILE:-}
-      PROFILE_KEY_DIR: /profile-keys
-      PROFILE_DB_FILE: ${PROFILE_DB_FILE:-}
-      TARGET_CA_FILE: ${TARGET_CA_FILE:-}
-      BACKUP_RECURSIVE: ${BACKUP_RECURSIVE:-true}
-      SCAN_INTERVAL_SECONDS: ${SCAN_INTERVAL_SECONDS:-300}
-      FILE_STABLE_SECONDS: ${FILE_STABLE_SECONDS:-60}
-      SSH_HOST: ${SSH_HOST:-}
-      SSH_USER: ${SSH_USER:-}
-      SSH_PORT: ${SSH_PORT:-22}
-      SSH_KEY_FILE: ${SSH_KEY_FILE:-}
-      SSH_KNOWN_HOSTS: ${SSH_KNOWN_HOSTS:-}
-      DATABASUS_KEY_FILE: ${DATABASUS_KEY_FILE:-}
-      STAGE_DSN_FILE: ${STAGE_DSN_FILE:-}
-      TARGETS_FILE: ${TARGETS_FILE:-}
     volumes:
-      - type: bind
-        source: ${SECRETS_DIR:?Set the private configuration directory}
-        target: /run/private
-        read_only: true
-        bind:
-          create_host_path: false
+      - ${KASAPG_BACKUPS:-backups}:/backups:ro
+      - ${KASAPG_PRIVATE:-private}:/run/private:ro
       - scratch:/work
       - profile_keys:/profile-keys
+      - stage_socket:/run/stage:ro
+    depends_on:
+      stage:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/opt/venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/session', timeout=3)"]
+      interval: 10s
+      start_period: 5s
+      timeout: 5s
+      retries: 5
+
+  stage:
+    image: postgis/postgis:16-3.5
+    network_mode: none
+    entrypoint:
+      - bash
+      - -ec
+      - |
+        export POSTGRES_PASSWORD=$$(openssl rand -hex 32)
+        export POSTGRES_INITDB_ARGS=--auth-local=peer
+        exec docker-entrypoint.sh postgres -c listen_addresses='' -c unix_socket_directories=/var/run/postgresql
+    volumes:
+      - stage_socket:/var/run/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "test \"$$(cat /proc/1/comm)\" = postgres && pg_isready -q -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  demo:
+    profiles: [demo]
+    image: postgres:16
+    entrypoint:
+      - bash
+      - -ec
+      - |
+        export POSTGRES_PASSWORD=$$(openssl rand -hex 32)
+        exec docker-entrypoint.sh postgres
+    volumes:
+      - demo_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 3s
+      retries: 20
+
 volumes:
   scratch:
   profile_keys:
+  stage_socket:
+  backups:
+  private:
+  demo_data:

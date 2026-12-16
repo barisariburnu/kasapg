@@ -6,7 +6,13 @@
 <nav hidden><button id="home" class="current">Yedekler</button><button id="profiles">Profiller</button><button id="events">İşlem geçmişi</button></nav>
 <button id="leave" hidden><i data-icon="exit"></i>Çıkış</button></div></header>
 <main class="wrap">
-<form id="login" hidden><h1>Oturum aç</h1><label>Uygulama parolası<input required type="password" autocomplete="current-password" name="password"></label><button class="primary">Giriş yap</button><p role="alert"></p></form>
+<form id="login" hidden>
+<h1>Oturum aç</h1>
+<p id="setupHint" hidden>KasaPG için en az 16 karakterli bir parola oluşturun. Bu parolayı sonraki girişlerde kullanacaksınız.</p>
+<label>Uygulama parolası<input required type="password" autocomplete="current-password" maxlength="1024" name="password"></label>
+<label id="repeatLabel" hidden>Parolayı doğrulayın<input type="password" autocomplete="new-password" maxlength="1024" name="repeat"></label>
+<button class="primary">Giriş yap</button><p role="alert"></p>
+</form>
 <section id="screen" hidden>
 <div class="title"><div><h1>Yedekler</h1><div id="source"></div></div><button id="rescan" class="primary"><i data-icon="refresh"></i>Yeniden tara</button></div>
 <div id="notice" role="status" hidden></div>

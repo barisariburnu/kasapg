@@ -18,7 +18,7 @@ class ProjectPrivacy(unittest.TestCase):
             r"(?i)\b[a-z0-9_-]+_backup_\d{4}-\d{2}-\d{2}",
         ]
         for glob in ("*.md", "docs/*.md", "kasapg/*.py", "kasapg/static/*", "tests/*.py",
-                     "*.yaml", "tests/*.yaml", ".env.example", "Dockerfile", "*.txt", ".gitignore", ".dockerignore"):
+                     "*.yaml", "tests/*.yaml", "Dockerfile", "*.txt", ".gitignore", ".dockerignore"):
             for file in ROOT.glob(glob):
                 text = file.read_text(encoding="utf8")
                 for pattern in patterns:

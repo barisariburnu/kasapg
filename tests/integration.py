@@ -21,11 +21,10 @@ with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
     settings = work / "db"
     settings.write_text(admin)
-    os.environ.update(PROFILE_DB_FILE=str(settings), PROFILE_KEY_DIR=str(work/"keys"))
-    vault = Store(work)
+    vault = Store(work, dbfile=settings)
     key = vault.save(dict(kind="target", name="Test", host="target", port=5432, user="pilot",
                           database="postgres", password=password, sslmode="disable", schema="old"))
-    saved = Store(work).data[key]
+    saved = Store(work, dbfile=settings).data[key]
     assert "old" in check_target(saved)
     target = target_dsn(saved)
     with pg.connect(pg.profile(admin)) as db:

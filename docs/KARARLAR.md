@@ -10,7 +10,7 @@ Uzantısız dosya ile tam adına eklenen `.metadata` tek mantıksal yedektir. Ka
 
 ## 003 · Geri yüklemede iki ayrı yetki
 
-Dosyayı listeleyebilmek hedefe yazma izni vermez. Hedef profili ve geçici PostgreSQL ortamı sunucuda yapılandırılır. Hazırlık ve onay ayrı işlemlerdir. İlk pilotta yalnızca yeni nesne oluşturulur. Veritabanı yönetici hesabını hedef rolü olarak kullanma.
+Dosyayı listeleyebilmek hedefe yazma izni vermez. Hedef profilini operatör panelden seçer. Geçici PostgreSQL ortamını Compose sağlar. Hazırlık ve onay ayrı işlemlerdir. İlk pilotta yalnızca yeni nesne oluşturulur. Veritabanı yönetici hesabını hedef rolü olarak kullanma.
 
 ## 004 · İlk pilotun işletim modeli
 
@@ -21,6 +21,12 @@ Tek süreç ve tek operatör, küçük kurulumlar için yeterlidir. Çalışan b
 Bir depolama alanı birden fazla kaynak grubunu barındırabilir. Kaynak isteğe bağlı olarak bir hedef seçer. Her hedef tek bir PostgreSQL veritabanına bağlanır. Hedef şema işlem sırasında değiştirilebilir. Bu ayrım, yedekleri veya hedefleri değiştirmeden bir eşlemenin kaldırılmasını sağlar.
 
 Tek yazıcılı pilot, profilleri tek AES-GCM kaydı olarak saklar. Varsayılan depolama atomik olarak değiştirilen şifreli dosyadır. Harici uygulama PostgreSQL bağlantısı varsa aynı biçim orada saklanır. Anahtar ayrı tutulur. Birden fazla uygulama kopyasına geçmeden önce eşzamanlı güncellemeler, sürüm çakışmaları ve anahtar yenileme ele alınmalıdır.
+
+## 006 · Bağlantı ve tarama ayarlarını profillerde tut
+
+Tek bir genel kaynak ayarı birden fazla depolama alanının tarama ve anahtar tercihlerini karşılamaz. Kaynaklar, hedefler ve tarama kuralları için tek kayıt yeri şifreli profil deposudur. İlk parola yerel panelden belirlenir. Eski harici bağlantı listeleri kendiliğinden etkinleşmez.
+
+Tek Compose dosyası güven sınırlarını belirler. Ana makinedeki dizinlere erişim, yalnızca salt okunur bağlanan köklerle sınırlıdır. Bu kökleri değiştirmek konteynerin yeniden oluşturulmasını gerektirir. Profil eklemek veya düzenlemek için servisleri yeniden başlatmak gerekmez. Hazırlık servisi dış ağa çıkmaz ve web uygulamasıyla Unix soketi üzerinden konuşur. Uzak hazırlık sunucuları desteklenirse bu karar yeniden değerlendirilmelidir.
 
 ## Yeni karar eklemek
 

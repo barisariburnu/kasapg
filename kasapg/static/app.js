@@ -53,7 +53,7 @@ async function guard(fn) {
   try {await fn();} catch(e) {
     if($('editor').open) $('editMessage').textContent=e.message;
     else if(dialog.open) $('warning').textContent=e.message;
-    else if(!$('login').hidden) $('login').querySelector('p').textContent=e.message;
+    else if(!$('login').hidden) $('login').querySelector('[role=alert]').textContent=e.message;
     else notify(e.message,true);
   }
 }
@@ -111,7 +111,14 @@ async function readCatalog() {
 }
 function render(files=false) {
   const pane=$('detail'); pane.replaceChildren();
-  if(!item) {pane.append(el('p','Görüntülenecek bir yedek yok.','message'));return;}
+  if(!item) {
+    const empty=el('div','Görüntülenecek bir yedek yok.','message');
+    if(!ofKind('storage').length) {
+      empty.textContent='Yedekleri listelemek için yerel bir dizin veya SFTP sunucusu ekleyin.';
+      empty.append(btn('Depolama alanı ekle',()=>{page(false,true);showProfiles('storage');editProfile('storage');},'primary','folder'));
+    }
+    pane.append(empty);return;
+  }
   const heading=el('h2',cat?.database||item.label); heading.prepend(icon('db')); pane.append(heading);
   pane.append(details([[cat?'Arşiv tarihi':'Değiştirilme',cat?.created||date(item.modified)],['Boyut',bytes(item.size)],
     ['Biçim',cat?'Custom · '+cat.compression:item.encrypted?'Databasus':item.reason?'—':'Custom'],
@@ -209,7 +216,34 @@ $('plan').onsubmit=e=>{
     } finally {$('prepare').disabled=false; $('quickAdd').disabled=false;}
   });
 };
-$('login').onsubmit=e=>{e.preventDefault();guard(async()=>{await api('/login',{password:e.target.password.value});e.target.reset();await refresh();});};
+let setup=false;
+async function session() {
+  const status=await api('/session');
+  if(status.active) return refresh();
+  setup=status.setup;
+  const form=$('login');
+  form.querySelector('h1').textContent=setup?'İlk kurulum':'Oturum aç';
+  form.querySelector('button').textContent=setup?'Parola oluştur ve başla':'Giriş yap';
+  $('setupHint').hidden=$('repeatLabel').hidden=!setup;
+  form.repeat.required=setup;
+  form.password.autocomplete=setup?'new-password':'current-password';
+  signedIn(false);
+}
+$('login').onsubmit=e=>{
+  e.preventDefault();
+  guard(async()=>{
+    const form=e.target, password=form.password.value;
+    if(setup&&password!==form.repeat.value) throw Error('Parolalar eşleşmiyor.');
+    const button=form.querySelector('button');
+    button.disabled=true;
+    try {
+      await api(setup?'/setup':'/login',{password});
+      form.reset(); form.querySelector('[role=alert]').textContent='';
+      if(setup) {location.reload();return;}
+      await refresh();
+    } finally {button.disabled=false;}
+  });
+};
 $('filter').oninput=list;
 $('group').onchange=()=>guard(()=>openBackup(filtered()[0]));
 $('close').onclick=()=>dialog.close();
@@ -237,4 +271,4 @@ $('events').onclick=()=>guard(async()=>{
     $('history').append(row);
   }
 });
-guard(async()=>{if((await api('/session')).active) await refresh(); else signedIn(false);});
+document.addEventListener('DOMContentLoaded',()=>guard(session));

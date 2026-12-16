@@ -26,5 +26,5 @@ KasaPG, Databasus PostgreSQL yedeklerini kataloglayan ve operatörün seçtiği 
 - İlgili modülü, çağıran kodu ve testlerini oku. Küçük, görevle sınırlı değişiklik yap. Başkasının değişikliklerini koru.
 - Python 3.13+, UTF-8, tipik Python adlandırması, kullanıcıya açık metinlerde Türkçe kullan. Yeni bağımlılığı gerekçelendir ve uyumlu sürümünü sabitle.
 - Hata düzeltirken önce hatayı gösteren bir test ekle. Yerel ve SFTP için ortak davranış sözleşmesini koru. Desteklenmeyen nesneyi sessizce atlama.
-- Her yeni ayar için .env.example, Compose aktarımı ve README’yi birlikte kontrol et. API değişince arayüz ve negatif testler de güncellenir. Mimari karar değişince karar kaydı ekle.
+- Depolama, tarama ve hedef ayarlarını profil modeli ve arayüzde birlikte yönet. Compose yalnızca servisleri, erişim sınırlarını ve disk bağlantılarını tanımlar. README’yi güncel tut. API değişince arayüz ve negatif testler de güncellenir. Mimari karar değişince karar kaydı ekle.
 - Teslimden önce [doğrulama adımlarını](docs/GELISTIRME.md) çalıştır. Geçen, başarısız olan ve çalıştırılmayan testleri ayır. Prova, katalog okuma ve gerçek hedefe aktarım farklı sonuçlardır.

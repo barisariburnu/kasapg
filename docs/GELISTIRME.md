@@ -9,17 +9,18 @@ python -m pip install -r requirements.txt
 python -B -m unittest discover -s tests -v
 node --check kasapg/static/app.js
 node --check kasapg/static/profiles.js
-docker compose --env-file .env.example -f compose.yaml config --quiet
-docker compose --env-file .env.example -f compose.yaml -f compose.local.yaml config --quiet
+docker compose config --quiet
+docker compose --profile demo config --quiet
 python tests/run_integration.py
 ```
 
 Birim testleri geçici anahtar ve veri üretir. Entegrasyon testi Docker gerektirir. Rastgele bir Compose proje adı ve test parolalarıyla iki geçici PostgreSQL 16 + PostGIS sunucusu başlatır. Ağ içe kapalıdır. Test istemcisi sentetik bir arşiv üretir. Aktarım sonunda sadece bu test projesine ait kaynaklar kaldırılır. Başarısızlık durumunda ilk başarısız aşamayı düzeltin. Gerçek yedekleri veya özel ortam dosyalarını teste bağlamayın.
 
-Web sunucusunu Docker dışında çalıştırırken `BACKUP_DIR`, `WORK_DIR`, `APP_PASSWORD_FILE` ve gerekiyorsa SSH ile hedef ayarlarını uygulama sürecine dışarıdan verin. Dizinleri birbirinden ve depodan ayrı tutun. Compose içindeki dosya yolları yerel süreçte otomatik eşlenmez.
+Web arayüzünü sınamak için aşağıdaki komutlarla yerel kurulumu doğrulayın. İlk parola oluşturma testi için ayrı bir Compose proje adı ve boş birimler kullanın. Mevcut kurulumu sıfırlamayın. Otomatik testlerdeki ayrı Compose dosyasını uygulama kurulumuna eklemeyin.
 
 ```sh
-python -B -m uvicorn kasapg.app:app --host 127.0.0.1 --port 8080 --no-access-log
+docker compose up -d --build --wait
+docker compose ps
 ```
 
 ## Değişikliğe göre doğrulama
@@ -30,8 +31,8 @@ python -B -m uvicorn kasapg.app:app --host 127.0.0.1 --port 8080 --no-access-log
 | Profiller | Şifreli dosya ve PostgreSQL ile yeniden açma, parola gizliliği, hedef değişikliği, bağlı profili silme, aynı dosya adının farklı depolarda ayrılması, kaynağın varsayılan hedefi |
 | Katalog | Benzer adlar, Türkçe karakter, tanımsız veri girdisi ve TOC kimliği |
 | Geri yükleme | Mevcut ve yeni şema, tablo adı değiştirme, yalnızca yapı, doğru satır, sayaç, indeks, PostGIS, ad çakışması, hata sonrası hedef durumu |
-| Arayüz | Masaüstü ve mobil giriş, filtre, katalog ağacı, seçim, yapılandırılmamış hedef, geçmiş ve çıkış. Konsol hatası ve yatay taşma olmamalı. |
-| Dağıtım | İki Compose biçimini ayrı doğrula. Derleme bağlamında yalnızca gerekli kaynakların olduğunu kontrol et. |
+| Arayüz | İlk parola oluşturma, hatalı giriş, masaüstü ve mobil giriş, filtre, katalog ağacı, seçim, yapılandırılmamış hedef, geçmiş ve çıkış. Konsol hatası ve yatay taşma olmamalı. |
+| Dağıtım | Varsayılan servisleri ve isteğe bağlı demo profilini doğrula. Derleme bağlamında yalnızca gerekli kaynakların olduğunu kontrol et. |
 | Belgeler ve örnekler | Tüm bağlantılar açılmalı. Gerçek isim, arşiv adı, dizin, kimlik, adres, iç ağ bilgisi, olay zamanı, ekran görüntüsü ve gizli değer bulunmamalı. |
 
 ## Paylaşım öncesi

@@ -2,13 +2,11 @@
 *
 !/.gitignore
 !/.dockerignore
-!/.env.example
 !/AGENTS.md
 !/README.md
 !/PROJE_PLANI.md
 !/Dockerfile
 !/compose.yaml
-!/compose.local.yaml
 !/requirements.txt
 !/docs/
 !/docs/*.md

@@ -14,9 +14,9 @@ KasaPG aynı kod ve arayüzle üç durumda çalışır.
 
 | Uygulamanın konumu | Kaynağa erişim | Yapılandırma |
 |---|---|---|
-| Yedeklerin bulunduğu sunucu | Salt okunur dizin | `BACKUP_SOURCE=local` |
-| Ayrı uygulama sunucusu | SSH üzerinden SFTP | `BACKUP_SOURCE=sftp`, doğrulanmış sunucu anahtarı ve salt okunur hesap |
-| Geliştirici bilgisayarı | Yerel örnekler veya SFTP | Yerel dosya yolu veya uzak dizin, Docker Compose ya da yerel Python ortamı |
+| Yedeklerin bulunduğu sunucu | Salt okunur dizin | Yerel depolama profili ve izinli yedek kökü |
+| Ayrı uygulama sunucusu | SSH üzerinden SFTP | SFTP depolama profili, doğrulanmış sunucu anahtarı ve salt okunur hesap |
+| Geliştirici bilgisayarı | Yerel örnekler veya SFTP | Docker Compose ve panelden tanımlanan depolama profilleri |
 
 Web tarayıcısı sadece KasaPG ile konuşur. SSH bağlantısını uygulama açar. Kaynak dosya sunucusu, geçici PostgreSQL sunucusu ve hedef veritabanı birbirinden bağımsız yapılandırılır. Üretim verilerine ait hiçbir tanım, ölçüm, adres, kullanıcı adı veya dosya bu belgeye eklenmez. Tüm örnekler sentetiktir.
 
@@ -58,20 +58,9 @@ Operatör önce depolama alanını tanımlar. Depolamada bulunan her yedek grubu
 
 ## 4. Dizin ve metadata tasarımı
 
-Önerilen Docker Compose kurulumunda kullanıcının değiştireceği ana ayar `BACKUP_DIR` olur. Aşağıdaki örnek planlanan yapılandırmayı gösterir.
+Tek Compose dosyası web uygulamasını ve ağ erişimi kapalı hazırlık veritabanını başlatır. Operatör ilk açılışta yerel panelden parolasını oluşturur. Her depolama için erişim türü, dizin, alt dizin seçimi, tarama aralığı, dosya bekleme süresi ve kullanılacak anahtarlar panelden yönetilir. SFTP ve yerel kaynaklar aynı anda etkin olabilir.
 
-```dotenv
-BACKUP_SOURCE=local
-BACKUP_DIR=/example/archives
-BACKUP_RECURSIVE=true
-SCAN_INTERVAL_SECONDS=300
-FILE_STABLE_SECONDS=60
-DISPLAY_TIMEZONE=UTC
-MAX_CONCURRENT_RESTORES=1
-WORK_DIR=/example/scratch
-```
-
-Uzak erişimde BACKUP_DIR uzak dosya sistemindeki dizindir. Yerel modda Compose, ana makinedeki `${BACKUP_DIR}` dizinini yalnızca tarama ve hazırlama görevlerine `/backups:ro` olarak bağlar. Çalışma dizini ayrı, yazılabilir ve erişimi kısıtlıdır. Kaynak dizini yoksa uygulama boş bir dizin oluşturmaz, yapılandırma hatası verir. Gerçek yedekler, geçici aktarımlar ve gizli bilgiler kod deposunun dışında tutulur.
+Docker yalnızca izin verilen yedek kökünü ve özel dosya dizinini salt okunur bağlar. Yerel profiller bu kökün altına, uzak profiller doğrulanmış SFTP sunucusundaki mutlak dizine işaret eder. Çalışma alanı ve profil anahtarı ayrı birimlerde tutulur. Bağlama seçenekleri ve geçiş adımları [kurulum rehberindedir](README.md).
 
 | Bilgi kaynağı | Ekranda gösterilecek alanlar |
 |---|---|
@@ -160,7 +149,7 @@ Tahmin, tam zamanlı bir geliştirici ve gerektiğinde PostgreSQL yöneticisi de
 | Aşama | İş günü | Teslim ve geçiş ölçütü |
 |---|---:|---|
 | 0 · Teknik deneme | 3–5 | Sentetik PostgreSQL 16 + PostGIS yedeğinden bir tablo ve bir şema yeni adlarla test hedefine yüklenir. Bağımlılıklar, satır sayıları, süre ve en yüksek disk kullanımı kaydedilir. |
-| 1 · Katalog | 4–6 | Compose, oturum, roller, `.env` dizini, tarayıcı ve katalog ekranı çalışır. Sentetik katalog beklenen nesneleri içerir. |
+| 1 · Katalog | 4–6 | Compose, oturum, roller, depolama profilleri, tarayıcı ve katalog ekranı çalışır. Sentetik katalog beklenen nesneleri içerir. |
 | 2 · Hedef ve plan | 4–6 | Bağlantı profilleri, yetki denetimi, seçim ekranı, ad eşleme ve çakışma raporu hazırdır. Hedefe yazmadan plan üretilebilir. |
 | 3 · Tablo aktarımı | 6–9 | Tek tablo, PostGIS sütunu, bağlı indeks ve sequence ile yeni ada taşınır. Prova, onay, iptal ve geri alma testleri geçer. |
 | 4 · Şema aktarımı | 5–8 | Şema bütünlüğü, görünüm ve fonksiyon bağımlılıkları sınanır. Belirsiz referans veya eksik nesne işlemi durdurur. |
