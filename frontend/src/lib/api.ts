@@ -56,7 +56,7 @@ export type Relation = {
   data_id?: string;
 };
 export type Schema = { id: string; name: string; tables: Relation[] };
-export type Selection = { item: Backup; schema: Schema; table?: Relation };
+export type Selection = { item: Backup; schema: Schema; tables: Relation[] };
 export type Catalog = {
   database: string;
   version: string;

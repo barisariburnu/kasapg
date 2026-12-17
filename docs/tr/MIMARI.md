@@ -35,7 +35,7 @@
 | `POST /api/profiles/test` | Hedef için `schemas`, `tls_supported` ve `superuser` veya depolama alanındaki gruplar |
 | `POST /api/profiles/{id}/delete` | İlişkisiz kaydı siler. Yedeklere ve hedef nesnelere dokunmaz. |
 | `GET /api/catalog/{id}`, `POST /api/catalog/{id}` | Bellekteki içerik veya okuma işi |
-| `POST /api/plans` | `backup`, `schema_id`, `profile` ve hedef `schema` ile tablo verilerini prova eder. Tek tablo için `table_id` ve hedef `table` eklenir. Plan `rows` ile tablo başına satır sayısını bildirir. Eski aktarım seçenekleri reddedilir. |
+| `POST /api/plans` | `backup`, `schema_id`, `profile` ve hedef `schema` ile tablo verilerini prova eder. `table_ids` aynı şemadan benzersiz kimlikler içeren boş olmayan bir listedir. Yalnızca tek tabloya hedef `table` adı verilebilir. Eski istemcilerin `table_id` alanı liste ile birlikte kullanılamaz. Liste gönderilmez ve tekil kimlik boş bırakılırsa şema bütünüyle seçilir. Plan `rows` ile tablo başına satır sayısını bildirir. Eski aktarım seçenekleri reddedilir. |
 | `POST /api/plans/{token}/approve` | Tek kullanımlık plan onayı profil, hedef, tablolar ve rolü kapsar. Ek onay alanı gerekmez. |
 | `GET /api/jobs/{id}`, `GET /api/history` | Anlık iş durumu veya son 100 özet |
 

@@ -94,6 +94,39 @@ with tempfile.TemporaryDirectory() as tmp:
         db.execute("CREATE SCHEMA recovered")
         db.execute("CREATE TABLE recovered.untouched(n int)")
         db.execute("INSERT INTO recovered.untouched VALUES(7)")
+    ids = [tables[name]["id"] for name in ("other", "road")]
+    subset = dict(schema_id=sample["id"], table_ids=ids, schema="subset")
+    other_schema_id = next(s for s in cat["schemas"] if s["name"] == "reference")["tables"][0]["id"]
+    for invalid in ([], [ids[0], ids[0]], [ids[0], other_schema_id], [ids[0], "99999999"]):
+        try:
+            pg.prepare(dump, cat, dict(subset, table_ids=invalid), work, admin, target)
+        except Problem:
+            pass
+        else:
+            raise AssertionError("Invalid or cross-schema table selection accepted")
+    plan = pg.prepare(dump, cat, subset, work, admin, target)
+    assert plan["rows"] == {"other": 2, "road": 1}
+    with pg.connect(pg.profile(target)) as db:
+        assert db.execute("SELECT to_regnamespace('subset')").fetchone() == (None,)
+    pg.apply(plan, work, target)
+    with pg.connect(pg.profile(target)) as db:
+        check_plain(db, "subset")
+        assert db.execute("SELECT to_regclass('subset.empty')").fetchone() == (None,)
+        assert db.execute("SELECT id FROM subset.other ORDER BY id").fetchall() == [(81,), (82,)]
+        assert db.execute("SELECT id FROM subset.road").fetchone() == (42,)
+    # A name conflict introduced after rehearsal must stop the whole batch.
+    plan = pg.prepare(dump, cat, dict(subset, schema="old"), work, admin, target)
+    with pg.connect(pg.profile(target)) as db:
+        db.execute("CREATE TABLE old.other(n int)")
+    try:
+        pg.apply(plan, work, target)
+    except Problem as exc:
+        assert "old.other" in str(exc) and "zaten var" in str(exc)
+    else:
+        raise AssertionError("Batch collision accepted")
+    with pg.connect(pg.profile(target)) as db:
+        assert db.execute("SELECT to_regclass('old.road')").fetchone() == (None,)
+    print("PASS: exact multi-table subset, cross-schema rejection and all-or-nothing collision guard")
     cases = [select("old", "road", "copy_road"), select("recovered")]
     for params in cases:
         plan = pg.prepare(dump, cat, params, work, admin, target)

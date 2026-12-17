@@ -162,10 +162,11 @@ def precheck(db, schema, names):
     with target_connection(db) as conn:
         superuser = target_role(conn)
         exists = conn.execute("SELECT 1 FROM pg_namespace WHERE nspname=%s", (schema,)).fetchone()
-        if exists and conn.execute(
-                "SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace "
-                "WHERE n.nspname=%s AND c.relname=ANY(%s)", (schema, names)).fetchone():
-            raise Problem("Hedefte aynı adlı bir tablo veya nesne zaten var. Yeni bir ad seçin.")
+        conflict = exists and conn.execute(
+                "SELECT c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace "
+                "WHERE n.nspname=%s AND c.relname=ANY(%s) ORDER BY c.relname LIMIT 1", (schema, names)).fetchone()
+        if conflict:
+            raise Problem(f"Hedefte {schema}.{conflict[0]} zaten var. Seçimi veya hedefi değiştirin.")
         allowed = conn.execute("SELECT has_schema_privilege(%s,'CREATE')", (schema,)) if exists else \
             conn.execute("SELECT has_database_privilege(current_database(),'CREATE')")
         if not allowed.fetchone()[0]:
@@ -230,12 +231,25 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
     if not schema or not (cat["version"] or "").startswith("16."):
         raise Problem("Geçersiz seçim veya PostgreSQL 16 dışındaki kaynak.")
     src, dst = identifier(schema["name"]), identifier(params["schema"])
-    selected = [t for t in schema["tables"] if not params["table_id"] or t["id"] == params["table_id"]]
+    # The original API used a single ID, or an empty string for the entire schema.
+    # An explicit list must match exactly, even when only one ID is stale.
+    if "table_ids" in params:
+        ids = params["table_ids"]
+        if not ids or "table_id" in params:
+            raise Problem("Tablo seçimi boş veya belirsiz.")
+    else:
+        ids = [params["table_id"]] if params.get("table_id") else [t["id"] for t in schema["tables"]]
+    requested = set(ids)
+    selected = [t for t in schema["tables"] if t["id"] in requested]
+    if len(selected) != len(ids) or len(requested) != len(ids):
+        raise Problem("Tüm tablolar aynı şemada ve benzersiz olmalı. Seçimi yenileyin.")
     if not selected or cat["ambiguous"]:
         raise Problem("Tablo bulunamadı veya katalog belirsiz.")
     if any(not t["data_id"] for t in selected):
         raise Problem("Seçimde satır verisi arşivlenmemiş bir tablo var. Veri içeren bir yedek seçin.")
-    dest = identifier(params["table"]) if params["table_id"] else None
+    if len(selected) > 1 and params.get("table"):
+        raise Problem("Hedef tablo adı yalnızca tek tablo seçildiğinde belirtilebilir.")
+    dest = identifier(params.get("table") or selected[0]["name"]) if len(selected) == 1 else None
     names = {identifier(t["name"]): dest or t["name"] for t in selected}
     target, admin = profile(target_dsn), profile(stage_dsn)
     if (admin["host"], admin.get("port", "5432")) == (target["host"], target.get("port", "5432")):

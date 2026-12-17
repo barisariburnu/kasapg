@@ -6,7 +6,7 @@ Bir AI agent’a kurdurmak için proje dizininde şu talimatı verin.
 
 > AGENTS.md ve docs/agent-install.md dosyalarını oku. KasaPG’yi yalnızca yerel erişime aç, servisleri doğrula ve ilk giriş için adresi paylaş. Parolayı ben gireceğim. Gerçek yedeklere veya hedeflere bağlanma.
 
-KasaPG, Databasus tarafından alınmış PostgreSQL yedeklerinden tek tablonun veya bir şemadaki tüm tabloların satırlarını kopyalamak için Türkçe bir web uygulamasıdır. Kaynak aynı makinede veya SSH üzerinden erişilen ayrı bir sunucuda bulunabilir. Windows, Linux ve macOS üzerinde Linux konteynerleriyle çalışacak şekilde tasarlanmıştır.
+KasaPG, Databasus tarafından alınmış PostgreSQL yedeklerinden aynı şemadan seçilen bir veya daha fazla tablonun satırlarını kopyalamak için Türkçe bir web uygulamasıdır. Kaynak aynı makinede veya SSH üzerinden erişilen ayrı bir sunucuda bulunabilir. Windows, Linux ve macOS üzerinde Linux konteynerleriyle çalışacak şekilde tasarlanmıştır.
 
 **Durum** — Tek operatörlü pilot. Yalnızca güvenilen arşivlerle, kontrollü bir test ortamında kullanın. Proje paketinde gerçek yapılandırma ve yedekler bulunmamalıdır.
 
@@ -39,13 +39,15 @@ Geçerli bir TLS sertifikası kullanın. Yönetim panelini güvenilir iç ağla 
 1. **Profiller → Yedek kaynakları → Yedek kaynağı ekle** ile yerel veya SFTP erişimi seçin. Her alanın dizini, alt dizin seçimi, tarama aralığı ve yeni dosyalar için bekleme süresi ayrıdır. Varsayılan aralık 300 saniye, bekleme 60 saniyedir. Bekleme, dosyanın eksiksiz olduğunu kanıtlamaz. **Bağlantıyı test et** ile bulunan dosya sayısını kontrol edin.
 2. **Profiller → Hedef veritabanları** ekranında mevcut bir PostgreSQL 16 veritabanını kaydedin. Tercihen sınırlı yetkili bir rol kullanın. Uzak bağlantılarda sertifika ve sunucu adı doğrulamasını açık tutun. Bağlantıyı sınayarak yazılabilir şemaları görün ve isterseniz varsayılan şemayı seçin.
 3. **Yedek kaynakları** sekmesinde bir klasörün yanındaki **Veritabanı eşle** ile bulunan gruba görünen ad ve varsayılan hedef atayabilirsiniz. Eşleme isteğe bağlıdır. Bir depolamada birden fazla veritabanı bulunabilir. Eşlenmeyen yedekler de **Yedekler** ekranında görünür.
-4. **Yedekler** ekranında yedeği seçin. Yerel arşivlerin içeriği otomatik okunur. SFTP yedeklerinde **İçeriği aç** ile indirmeyi başlatın. Şifreli yedeklerde çözme işlemi bitince listeden şemayı veya tabloyu seçin. **Geri yüklemeyi planla** ile hedefi, yeni adı ve veri kapsamını kontrol edin. Hedefi değiştirebilir veya buradan yeni bir hedef ekleyebilirsiniz. **Prova başlat** seçeneği hedefe yazmaz. Sonucu ve satır sayılarını kontrol ettikten sonra aktarımı onaylayın. Onay 15 dakika geçerlidir ve tek kullanımlıktır.
+4. **Yedekler** ekranında yedeği seçin. Yerel arşivlerin içeriği otomatik okunur. SFTP yedeklerinde **İçeriği aç** ile indirmeyi başlatın. Şifreli yedeklerde çözme işlemi bitince aynı şemadan istediğiniz tabloları işaretleyin. **Geri yüklemeyi planla** ile hedefi, yeni adı ve veri kapsamını kontrol edin. Hedefi değiştirebilir veya buradan yeni bir hedef ekleyebilirsiniz. **Prova başlat** seçeneği hedefe yazmaz. Sonucu ve satır sayılarını kontrol ettikten sonra aktarımı onaylayın. Onay 15 dakika geçerlidir ve tek kullanımlıktır.
 
 Hedef düzenlerken boş parola mevcut değeri korur. Bağlantı adresi, kullanıcı, veritabanı veya TLS ayarları değişirse parola yeniden istenir. Kayıtlı parola arayüze dönmez. Kullanılan profili silmeden önce kaynakla ilişkisini kaldırın. Profil değişiklikleri bekleyen onayları geçersiz kılar.
 
 ## Tablo verilerini kopyalama
 
-Tablo seçerseniz adını değiştirebilirsiniz. Şema seçerseniz içindeki tablolar kendi adlarıyla hedef şemaya kopyalanır. Hedef şema yoksa oluşturulur. Mevcut bir tabloyla ad çakışması tüm aktarımı durdurur.
+Şemanın yanındaki kutu, satır verisi arşivlenmiş tüm tabloları seçer. Arama sırasında bu kutu yalnızca eşleşen tabloları etkiler. Görünmeyen seçimler korunur. Başka bir şemaya geçmek için **Temizle** düğmesini kullanın. Yedek değiştirdiğinizde seçim sıfırlanır.
+
+Tek tablo seçerseniz adını değiştirebilirsiniz. Birden fazla tablo seçtiğinizde adları korunur. Prova sonunda tablo başına satır sayısını ve toplamı kontrol edin. Tek onayla tüm seçim aynı işlemde hedef şemaya kopyalanır. Hedef şema yoksa oluşturulur. Mevcut bir tabloyla ad çakışması tüm aktarımı durdurur.
 
 Yeni tablolar yalnızca sütun adlarını, veri tiplerini ve arşivde kayıtlı değerleri içerir. `serial` ve `identity` numaraları korunur. Sonraki eklemelerde otomatik numara üretilmez. Birincil ve yabancı anahtarlar, `UNIQUE`, `CHECK`, `NOT NULL`, varsayılanlar, sayaçlar, indeksler, tetikleyiciler, kurallar, görünümler ve fonksiyonlar taşınmaz. Kaynağın erişim yetkileri ve satır güvenliği ilkeleri de kopyalanmaz. Hedef şemanın erişim izinlerini kontrol edin.
 
@@ -94,7 +96,7 @@ Hazırlık servisi için `KASAPG_STAGE_IMAGE` ile mevcut bir PostgreSQL 16 ve Po
 
 ## Pilot sınırları
 
-- PostgreSQL 16 CUSTOM arşivinden PostgreSQL 16 hedefine tek tablo veya bir şemanın tüm tabloları kopyalanabilir.
+- PostgreSQL 16 CUSTOM arşivinden PostgreSQL 16 hedefine aynı şemadan bir, birkaç veya tüm tablolar kopyalanabilir.
 - Desteklenmeyen adlar, hazırlık ortamında bulunmayan özel sütun tipleri, kalıtım ve bölümleme aktarımı engelleyebilir. PostGIS yalnızca seçilen tablolar gerektiriyorsa hedefte etkin olmalıdır.
 - Tek etkin oturum ve tek arka plan işi vardır. Kalıcı iş kuyruğu, iş iptali, çok kullanıcılı roller, ikinci onay, uzun süreli denetim ve otomatik kesinti kurtarması henüz yoktur. Tarayıcının kapatılması çalışan işi durdurmaz. Yeniden başlatmada bekleyen planlar geçersiz olur.
 - Çalışma alanı ayrı bir Docker birimidir. Açılmış yedek ve SQL dosyaları geçici olarak burada bulunabilir. Şifreli disk kullanın. Normal akışta dosyalar temizlenir. Ani kapanma sonrasında çalışma alanını ve hazırlık sunucusunu yetkili yönetici kontrol etmelidir. İş geçmişi yalnızca işlem türü, zaman ve sonucu saklar.

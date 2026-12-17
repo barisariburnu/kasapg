@@ -38,8 +38,8 @@ Operatör Yedek kaynakları ekranında bir klasör tanımlar. Aynı satırdaki V
 ### Ekranlar
 
 1. **Yedekler.** En yeni yedekler üstte listelenir. Operatör tarih aralığı, kaynak veritabanı, biçim ve durumla filtreler. “Yeniden tara” işlemi arka planda çalışır. Dosyaya erişilemiyorsa nedeni aynı satırda görünür.
-2. **Yedek içeriği.** Şema ağacında tabloları ara. Hangi tabloların satır verisi içerdiğini göster.
-3. **Hedef seçimi.** Operatör yetkili bağlantı profilini, mevcut veritabanını, mevcut veya yeni şemayı seçer. Tek tablo seçtiyse hedef tablo adını düzenleyebilir. Tüm şema seçtiyse yalnızca hedef şema adı değişir. Arayüz kaynak ve hedefi yan yana gösterir.
+2. **Yedek içeriği.** Şema ağacında tabloları ara ve aynı şemadan bir veya daha fazla tablo seç. Hangi tabloların satır verisi içerdiğini göster.
+3. **Hedef seçimi.** Operatör yetkili bağlantı profilini, mevcut veritabanını, mevcut veya yeni şemayı seçer. Tek tablo seçtiyse hedef tablo adını düzenleyebilir. Birden fazla tabloda yalnızca hedef şema adı değişir. Arayüz kaynak ve hedefi yan yana gösterir.
 4. **Ön kontrol ve prova.** Hedefe yazmadan satır sayılarını ve gereken sütun tiplerini doğrula.
 5. **Onay ve izleme.** Operatör sunucu, veritabanı, tam nesne adları, veri kapsamı ve uyarıları görür. Onaydan sonra işi takip eder, uygun aşamada iptal edebilir ve tarayıcı kapansa da geçmişten sonucu açabilir.
 6. **İş raporu.** Kim, hangi yedekten, nereye, ne zaman aktarım yaptı? Kaç satır aktarıldı? Hangi nesneler doğrulandı? Hata olursa hangi aşamada durdu ve hedef değişti mi? Rapor bu soruları yanıtlar.
@@ -49,7 +49,7 @@ Operatör Yedek kaynakları ekranında bir klasör tanımlar. Aynı satırdaki V
 | Konu | İlk sürüm | Sonraki sürüm adayı |
 |---|---|---|
 | Kaynak | Yerel dizin ve SFTP üzerinden PostgreSQL CUSTOM ile şifreli Databasus çiftleri | Ek arşiv biçimleri, nesne depoları ve Databasus entegrasyonu |
-| Seçim | Bir tablo veya bir şemadaki tüm tabloların sütunları ve satırları | Çoklu tablo seçimi, satır filtresi |
+| Seçim | Aynı şemadan seçilen tabloların sütunları ve satırları | Birden fazla şemadan seçim, satır filtresi |
 | Hedef | Kayıtlı sunucuda mevcut veritabanı, yeni şema veya mevcut şemada yeni tablo | Yetkili yeni veritabanı oluşturma, mevcut şemaları birleştirme |
 | Çakışma | Durdur ve yeni ad öner. Mevcut tabloları değiştirme. | Ad eşleme önerileri |
 | Uyumluluk | İlk pilot PostgreSQL 16 → 16, zstd ve doğrulanmış PostGIS tipleri | Test matrisi genişledikçe diğer kaynak ve hedef sürümleri |
@@ -142,11 +142,11 @@ Tahmin, tam zamanlı bir geliştirici ve gerektiğinde PostgreSQL yöneticisi de
 | 1 · Katalog | 4–6 | Compose, oturum, roller, depolama profilleri, tarayıcı ve katalog ekranı çalışır. Sentetik katalog beklenen nesneleri içerir. |
 | 2 · Hedef ve plan | 4–6 | Bağlantı profilleri, yetki denetimi, seçim ekranı, ad eşleme ve çakışma raporu hazırdır. Hedefe yazmadan plan üretilebilir. |
 | 3 · Tablo aktarımı | 6–9 | Tablo, veri tipleri ve satırlarıyla yeni ada taşınır. Yeni tabloda indeks veya sayaç bulunmaz. |
-| 4 · Şema aktarımı | 5–8 | Şema seçildiğinde tüm tablolar birlikte doğrulanır. Şema içerisindeki diğer nesneler pakete girmez. |
+| 4 · Şema aktarımı | 5–8 | Seçilen tablolar birlikte doğrulanır. Tek bir çakışma tüm aktarımı durdurur. Şema içerisindeki diğer nesneler pakete girmez. |
 | 5 · Pilot ve teslim | 4–6 | Hata kurtarma, kaynak limitleri, denetim, kurulum kılavuzu ve kullanıcı kabul testleri tamamlanır. Yetkili test ortamında temsili büyük yedekle prova yapılır. |
 | **Toplam** | **26–40** | **Yaklaşık 5–8 geliştirme haftası.** Altyapı beklemeleri ve sonraki sürüm adayları hariçtir. |
 
-**İlk karar noktası** — Temsili geometri tablosunu, aynı şemada ikinci kopyayı ve farklı adla çoklu tablo aktarımını doğrula.
+**İlk karar noktası** — Temsili geometri tablosunu, aynı şemada ikinci kopyayı ve başka bir şemaya tablo adlarını koruyarak çoklu aktarımı doğrula.
 
 ## 9. Kullanıcı kabul testleri
 

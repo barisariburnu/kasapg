@@ -8,13 +8,33 @@ import { FieldGroup, Modal, Notice, Select, Spinner } from "@/components/common"
 import { date, message, num, runJob, type Selection, type Plan } from "@/lib/api";
 import { ProfileEditor, type Shared } from "./profiles";
 
+function TableSummary({ tables, rows }: { tables: Selection["tables"]; rows?: Plan["rows"] }) {
+  return (
+    <section className="shrink-0">
+      <div className="mb-1.5 flex items-center justify-between text-caption font-medium">
+        <span>Seçilen tablolar ({num(tables.length)})</span>
+        <span className="text-muted-foreground">{rows ? "Satır sayısı" : "Adları korunur"}</span>
+      </div>
+      <ul className="max-h-36 divide-y overflow-y-auto rounded-md border text-caption">
+        {tables.map((t) => (
+          <li key={t.id} className="flex items-center justify-between gap-3 px-3 py-1.5">
+            <span className="[overflow-wrap:anywhere]">{t.name}</span>
+            {rows && <span className="shrink-0 tabular-nums">{num(rows[t.name])}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function Restore({
   selection,
   data,
   refresh,
   close,
 }: Shared & { selection: Selection; close: () => void }) {
-  const { schema, table, item } = selection;
+  const { schema, tables, item } = selection;
+  const table = tables.length === 1 ? tables[0] : undefined;
   const initial = item.preferred
     ? data.targets.find((t) => t.id === item.preferred)
     : data.targets.length === 1
@@ -23,14 +43,18 @@ export function Restore({
   const [profile, choose] = useState(initial?.id || "");
   const [targetSchema, setSchema] = useState(initial?.schema || schema.name);
   const [targetTable, setTable] = useState(table?.name || "");
-  const missingData = table ? !table.data_id : schema.tables.some((t) => !t.data_id);
+  const missingData = !tables.length || tables.some((t) => !t.data_id);
   const [adding, add] = useState(false);
   const [schemas, setSchemas] = useState<string[]>([]);
   const [plan, setPlan] = useState<Plan>();
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const source = item.source_name + " / " + schema.name + (table ? "." + table.name : " · Tüm tablolar");
+  const source =
+    item.source_name +
+    " / " +
+    schema.name +
+    (table ? "." + table.name : " · " + num(tables.length) + " tablo");
   async function prepare(e: FormEvent) {
     e.preventDefault();
     if (busy || !profile || missingData) return;
@@ -41,7 +65,7 @@ export function Restore({
         await runJob<Plan>("api/plans", {
           backup: item.id,
           schema_id: schema.id,
-          table_id: table?.id || "",
+          table_ids: tables.map((t) => t.id),
           schema: targetSchema,
           table: targetTable,
           profile,
@@ -95,7 +119,8 @@ export function Restore({
                 <dd>{plan.database}</dd>
                 <dt>Hedef</dt>
                 <dd>
-                  {plan.schema}.{plan.table || "*"}
+                  {plan.schema}
+                  {plan.table && "." + plan.table}
                 </dd>
                 <dt>Kapsam</dt>
                 <dd>Yalnızca sütunlar ve satırlar</dd>
@@ -111,6 +136,7 @@ export function Restore({
                   </>
                 )}
               </dl>
+              {!table && <TableSummary tables={tables} rows={plan.rows} />}
             </div>
             <DialogFooter variant="bordered">
               {done ? (
@@ -157,8 +183,13 @@ export function Restore({
                 <Plus />
                 Hedef veritabanı ekle
               </Button>
+              {!table && <TableSummary tables={tables} />}
               <FieldGroup>
-                <Field label="Hedef şema" htmlFor="targetSchema">
+                <Field
+                  className={!table ? "col-span-full" : undefined}
+                  label="Hedef şema"
+                  htmlFor="targetSchema"
+                >
                   <Input
                     required
                     id="targetSchema"

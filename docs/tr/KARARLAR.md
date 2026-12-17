@@ -80,6 +80,10 @@ Dış yabancı anahtarlar prova sırasında hedefin benzersiz anahtarlarından h
 
 2026-12-17 tarihinde 010–013 kararlarındaki nesne aktarımı ve bağımlılık seçenekleri kaldırıldı. Seçim artık yalnızca tablo sütunları ve arşivdeki satırlardır. Anahtarların, kısıtların ve çalıştırılabilir tanımların taşınması kapsam dışıdır. `pg-query-python` ile PostgreSQL sözdizimini ayrıştırmak, iç içe ifadeler ve tırnaklı adlar içeren tanımları metin değişiklikleriyle düzenleme ihtiyacını kaldırır. Gerçek değer saklanmadığında işlem durur. Oluşan tablolar uygulamanın özgün doğrulama ve erişim kurallarını uygulamaz.
 
+## 015 · Aynı şemadan çoklu tablo seçimi
+
+2026-12-17 tarihinde tek tek prova ve onay gerektiren aktarımlar için ortak seçim eklendi. Arayüz her zaman seçilen tablo kimliklerini gönderir. Sunucu hepsini aynı şemada doğrular. Çakışma veya doğrulama hatası tüm aktarımı durdurur. Tablolar kaynak adlarını korur ve aynı hedef şemaya tek işlemde yazılır. Farklı şemalara dağıtım veya ayrı ad eşlemeleri gerekirse onay özetinin ve çakışma denetiminin kapsamı yeniden değerlendirilmelidir.
+
 ## Yeni karar eklemek
 
 Sonraki numarayı, problemi, kararı, bedelini ve yeniden değerlendirme koşulunu ekle. Bir karar değiştiğinde önceki kaydı tarih ve yeni kayıt bağlantısıyla işaretle.

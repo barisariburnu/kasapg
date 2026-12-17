@@ -13,7 +13,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import postgres, source, auth as credentials
 from .profiles import Store, check_target, available_files, PRIVATE, target_dsn
@@ -374,10 +374,20 @@ class Selection(BaseModel):
     backup: str
     schema_id: str
     table_id: str = ""
+    table_ids: list[str] = Field(default_factory=list, min_length=1)
     target_schema: str = Field(alias="schema", max_length=63)
     table: str = Field(default="", max_length=63)
     profile: str
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="after")
+    def validate_tables(self):
+        if self.table_ids:
+            if "table_id" in self.model_fields_set or not all(self.table_ids):
+                raise ValueError("Tablo seçimi belirsiz.")
+            if len(set(self.table_ids)) != len(self.table_ids) or (len(self.table_ids) > 1 and self.table):
+                raise ValueError("Tablo seçimi veya hedef adı geçersiz.")
+        return self
 
 
 @app.post("/api/plans", dependencies=protected)
@@ -396,7 +406,8 @@ def plan(data: Selection):
             with source.archive(item, folder, store.config(item["storage"]), snapshot=True) as path:
                 if postgres.inspect(path)["fingerprint"] != cat["fingerprint"]:
                     raise Problem("Katalog değişti.")
-                result = postgres.prepare(path, cat, data.model_dump(by_alias=True), folder, stage, target)
+                selection = data.model_dump(by_alias=True, exclude_unset=True)
+                result = postgres.prepare(path, cat, selection, folder, stage, target)
             token = secrets.token_hex(24)
             expires = time.time()+900
             with lock:
@@ -405,7 +416,8 @@ def plan(data: Selection):
         except Exception:
             tmp.cleanup()
             raise
-    return submit(f"Prova · {item['label']} → {data.profile} / {data.target_schema}.{data.table}", build)
+    scope = data.table or (f"{len(data.table_ids)} tablo" if data.table_ids else "Tüm tablolar")
+    return submit(f"Prova · {item['label']} → {data.profile} / {data.target_schema} · {scope}", build)
 
 
 @app.post("/api/plans/{token}/approve", dependencies=protected)
@@ -423,4 +435,5 @@ def approve(token: str):
                     raise Problem("Planın süresi geçti veya hedef değişti.")
                 postgres.apply(result, Path(tmp.name), target)
                 return {"rows": result["rows"]}
-        return submit(f"Aktarım · {name} / {result['schema']}.{result['table'] or '*'}", publish)
+        scope = result["table"] or f"{len(result['rows'])} tablo"
+        return submit(f"Aktarım · {name} / {result['schema']} · {scope}", publish)

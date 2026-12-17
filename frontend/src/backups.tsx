@@ -26,6 +26,7 @@ import {
   runJob,
   type Backup,
   type Catalog,
+  type Relation,
   type Schema,
   type Selection,
 } from "@/lib/api";
@@ -176,14 +177,14 @@ function SchemaRow({
   schema,
   first,
   filter,
-  selected,
+  selection,
   choose,
 }: {
   schema: Schema;
   first: boolean;
   filter: string;
-  selected?: Selection;
-  choose: (id?: string) => void;
+  selection?: Selection;
+  choose: (schema: Schema, tables: Relation[]) => void;
 }) {
   const [open, toggle] = useState(first);
   const tables =
@@ -192,9 +193,28 @@ function SchemaRow({
       : schema.tables;
   const expanded = open || !!filter;
   if (filter && !tables.length && !matches(schema.name, filter)) return null;
+  const locked = !!selection && selection.schema.id !== schema.id;
+  const selected = new Set(locked ? [] : selection?.tables.map((t) => t.id));
+  const available = tables.filter((t) => t.data_id);
+  const count = available.filter((t) => selected.has(t.id)).length;
+  const all = count > 0 && count === available.length;
+  const subset = tables.length !== schema.tables.length;
+
+  function change(rows: Relation[], checked: boolean) {
+    const next = new Set(selected);
+    for (const row of rows) {
+      if (checked) next.add(row.id);
+      else next.delete(row.id);
+    }
+    choose(
+      schema,
+      schema.tables.filter((t) => next.has(t.id)),
+    );
+  }
+
   return (
-    <div className="branch">
-      <div className={cn("schema-row", selected && !selected.table && "picked")}>
+    <div className="branch" title={locked ? "Başka bir şema için önce seçimi temizleyin." : undefined}>
+      <div className={cn("schema-row", selected.size > 0 && "picked")}>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -205,24 +225,38 @@ function SchemaRow({
         >
           {expanded ? <ChevronDown /> : <ChevronRight />}
         </Button>
-        <button onClick={() => choose()} aria-pressed={!!selected && !selected.table}>
+        <label>
+          <input
+            type="checkbox"
+            aria-label={schema.name + (subset ? " eşleşen tablolar" : " tüm tablolar")}
+            checked={all}
+            ref={(el) => {
+              if (el) el.indeterminate = count > 0 && !all;
+            }}
+            disabled={locked || !available.length}
+            onChange={(e) => change(available, e.currentTarget.checked)}
+          />
           {expanded ? <FolderOpen /> : <Folder />}
           <b>{schema.name}</b>
-          <small>{num(schema.tables.length)} tablo</small>
-        </button>
+          <small>
+            {num(tables.length)} {subset ? "eşleşme" : "tablo"}
+          </small>
+        </label>
       </div>
       {expanded &&
         tables.map((t) => (
-          <button
-            className={cn("relation", selected?.table?.id === t.id && "picked")}
-            key={t.id}
-            aria-pressed={selected?.table?.id === t.id}
-            onClick={() => choose(t.id)}
-          >
+          <label className={cn("relation", selected.has(t.id) && "picked")} key={t.id}>
+            <input
+              type="checkbox"
+              aria-label={schema.name + "." + t.name}
+              checked={selected.has(t.id)}
+              disabled={locked || !t.data_id}
+              onChange={(e) => change([t], e.currentTarget.checked)}
+            />
             <Table2 />
             <span>{t.name}</span>
-            <small>{t.data_id ? "Veri dahil" : "Veri arşivlenmemiş"}</small>
-          </button>
+            {!t.data_id && <small>Veri arşivlenmemiş</small>}
+          </label>
         ))}
     </div>
   );
@@ -357,8 +391,8 @@ function Detail({
                     schema={s}
                     first={s.id === first}
                     filter={filter}
-                    selected={selection?.schema.id === s.id ? selection : undefined}
-                    choose={(id) => choose({ item, schema: s, table: s.tables.find((t) => t.id === id) })}
+                    selection={selection}
+                    choose={(schema, tables) => choose(tables.length ? { item, schema, tables } : undefined)}
                   />
                 ))}
                 <p className="no-match">Eşleşen şema veya tablo yok.</p>
@@ -379,11 +413,25 @@ function Detail({
       </Tabs>
       {tab === "objects" && (
         <div className="restore-bar">
-          <small className="truncate">
-            {selection
-              ? selection.schema.name + (selection.table ? "." + selection.table.name : " · Tüm tablolar")
-              : "Şema veya tablo seçin"}
-          </small>
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <span className="min-w-0 text-caption" aria-live="polite">
+              {selection ? (
+                <>
+                  <strong className="block truncate">
+                    {selection.schema.name} · {num(selection.tables.length)} tablo seçildi
+                  </strong>
+                  <span className="text-muted-foreground">Tek şemadan seçim yapabilirsiniz.</span>
+                </>
+              ) : (
+                "Aynı şemadan bir veya daha fazla tablo seçin."
+              )}
+            </span>
+            {selection && (
+              <Button variant="ghost" size="sm" aria-label="Seçimi temizle" onClick={() => choose(undefined)}>
+                Temizle
+              </Button>
+            )}
+          </div>
           <Button disabled={!selection || loading} onClick={() => selection && onSelect(selection)}>
             <RotateCcw />
             Geri yüklemeyi planla
