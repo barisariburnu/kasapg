@@ -200,8 +200,6 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
     schema_filter = ["--schema", src, "--strict-names"]
     ids = [t["data_id"] for t in selected]
     gis = "postgis" in cat["extensions"]
-    if gis and "postgis" not in installed:
-        raise Problem("Bu pilotta PostGIS arşivleri için hedefte postgis etkin olmalı.")
     if src in ("tiger", "tiger_data", "topology") or dst in ("tiger", "tiger_data", "topology"):
         raise Problem("Eklenti şemaları desteklenmiyor.")
     with stage(admin) as tmp:
@@ -272,15 +270,32 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
     actual = {(s["name"], t["name"]) for s in manifest["schemas"] for t in s["tables"]}
     if actual != {(dst, name) for name in names}:
         raise Problem("Paket kapsamı seçimle eşleşmiyor.")
-    with stage(admin) as trial:
-        with connect(trial) as c:
-            if gis:
-                c.execute("CREATE EXTENSION postgis")
-            if table and dst != "public":
-                c.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(dst)))
-            run("pg_restore", [*args, "--single-transaction", package], trial)
-            if counts(c, dst, names) != expected:
-                raise Problem("Prova satır sayıları uyuşmuyor.")
+    # Rehearse only the repackaged selection with the target's extension set.
+    # An unrelated spatial table may exist even within the same source schema.
+    def rehearse(with_postgis):
+        with stage(admin) as trial:
+            with connect(trial) as c:
+                if with_postgis:
+                    c.execute("CREATE EXTENSION postgis")
+                if table and dst != "public":
+                    c.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(dst)))
+                run("pg_restore", [*args, "--single-transaction", package], trial)
+                if counts(c, dst, names) != expected:
+                    raise Problem("Prova satır sayıları uyuşmuyor.")
+
+    try:
+        rehearse(gis and "postgis" in installed)
+    except Problem as original:
+        if not gis or "postgis" in installed:
+            raise
+        # Attribute a failed restore to PostGIS only if changing that one
+        # prerequisite makes the same package succeed in a fresh staging DB.
+        try:
+            rehearse(True)
+        except Problem:
+            raise original from None
+        raise Problem("Bu seçim PostGIS gerektiriyor. Hedef veritabanında PostGIS’i etkinleştirin "
+                      "veya PostGIS etkin bir hedef seçip provayı tekrarlayın. Hedefe yazılmadı.") from None
     script = work / "restore.sql"
     run("pg_restore", [*OPTIONS, "--file", script, package])
     return dict(rows=expected, existing=existing, schema=dst, table=dest,

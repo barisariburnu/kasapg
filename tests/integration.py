@@ -16,6 +16,7 @@ with pg.connect(pg.profile(admin.replace("host=stage", "host=target"))) as db:
     db.execute("GRANT CREATE ON DATABASE postgres TO pilot")
     db.execute("CREATE SCHEMA old AUTHORIZATION pilot")
     db.execute("CREATE EXTENSION IF NOT EXISTS postgis")
+    db.execute("CREATE DATABASE without_gis TEMPLATE template0 OWNER pilot")
 
 with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
@@ -45,12 +46,55 @@ with tempfile.TemporaryDirectory() as tmp:
         db.execute("INSERT INTO sample.road(geom) VALUES (ST_SetSRID(ST_Point(29,40),4326))")
         db.execute("CREATE TABLE sample.other(id integer)")
         db.execute("INSERT INTO sample.other VALUES (4),(5)")
+        db.execute("CREATE SCHEMA linked")
+        db.execute("CREATE TABLE linked.parent(id integer PRIMARY KEY)")
+        db.execute("CREATE TABLE linked.child(id integer REFERENCES linked.parent)")
         db.execute("CREATE SCHEMA simple")
         db.execute("CREATE TABLE simple.metrics(id integer)")
     pg.run("pg_dump", ["-Fc", "--compress=zstd:5", "-f", dump], source)
     cat = pg.inspect(dump)
     s = next(s for s in cat["schemas"] if s["name"] == "sample")
     t = next(t for t in s["tables"] if t["name"] == "road")
+    # The archive and even the selected schema contain geometry. Only the chosen
+    # relation (including its defaults, indexes and constraints) should matter.
+    no_gis = target_dsn(dict(saved, database="without_gis"))
+    assert "postgis" in cat["extensions"]
+    other = next(t for t in s["tables"] if t["name"] == "other")
+    for structure in (False, True):
+        name = "empty_copy" if structure else "data_copy"
+        params = dict(schema_id=s["id"], table_id=other["id"], schema="recovered",
+                      table=name, structure=structure)
+        plan = pg.prepare(dump, cat, params, work, admin, no_gis)
+        pg.apply(plan, work, no_gis)
+        with pg.connect(pg.profile(no_gis)) as db:
+            assert pg.counts(db, "recovered", [name]) == {name: 0 if structure else 2}
+            assert not db.execute("SELECT 1 FROM pg_extension WHERE extname='postgis'").fetchone()
+    plain_schema = next(ns for ns in cat["schemas"] if ns["name"] == "simple")
+    params = dict(schema_id=plain_schema["id"], table_id="", schema="metrics_copy", table="", structure=False)
+    plan = pg.prepare(dump, cat, params, work, admin, no_gis)
+    pg.apply(plan, work, no_gis)
+    for object_id in (t["id"], ""):
+        params = dict(schema_id=s["id"], table_id=object_id, schema="spatial_copy",
+                      table="road" if object_id else "", structure=False)
+        try:
+            pg.prepare(dump, cat, params, work, admin, no_gis)
+        except Problem as exc:
+            assert "PostGIS" in str(exc) and "seçim" in str(exc).lower(), str(exc)
+        else:
+            raise AssertionError("Spatial dependency ignored")
+    with pg.connect(pg.profile(no_gis)) as db:
+        assert not db.execute("SELECT 1 FROM pg_namespace WHERE nspname='spatial_copy'").fetchone()
+        assert not db.execute("SELECT 1 FROM pg_extension WHERE extname='postgis'").fetchone()
+    linked = next(ns for ns in cat["schemas"] if ns["name"] == "linked")
+    child = next(obj for obj in linked["tables"] if obj["name"] == "child")
+    try:
+        pg.prepare(dump, cat, dict(schema_id=linked["id"], table_id=child["id"], schema="linked",
+                   table="child", structure=True), work, admin, no_gis)
+    except Problem as exc:
+        assert "pg_restore" in str(exc) and "PostGIS" not in str(exc)
+    else:
+        raise AssertionError("Missing parent was ignored")
+    print("PASS: mixed archive, ordinary table and schema, real PostGIS dependencies, unchanged target")
     for schema, table, structure in [("old", "copy_road", False), ("other", "new_road", True), ("recovered", "", False)]:
         params = dict(schema_id=s["id"], table_id=t["id"] if table else "", schema=schema,
                       table=table, structure=structure)
