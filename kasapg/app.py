@@ -383,6 +383,7 @@ class Selection(BaseModel):
     table: str = Field(default="", max_length=63)
     profile: str
     structure: bool = False
+    standalone: StrictBool = False
 
 
 @app.post("/api/plans", dependencies=protected)

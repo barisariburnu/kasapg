@@ -25,6 +25,8 @@ export function Restore({
   const [targetSchema, setSchema] = useState(initial?.schema || schema.name);
   const [targetTable, setTable] = useState(table?.name || "");
   const [structure, setStructure] = useState(Boolean(table && !table.data_id));
+  const [standalone, setStandalone] = useState(false);
+  const links = table?.links;
   const [adding, add] = useState(false);
   const [schemas, setSchemas] = useState<string[]>([]);
   const [confirmed, confirmRole] = useState(false);
@@ -35,7 +37,7 @@ export function Restore({
   const source = item.source_name + " / " + schema.name + (table ? "." + table.name : " · Tüm şema");
   async function prepare(e: FormEvent) {
     e.preventDefault();
-    if (busy || !profile) return;
+    if (busy || !profile || (links && !standalone)) return;
     confirmRole(false);
     setBusy("Prova sürüyor…");
     setError("");
@@ -49,6 +51,7 @@ export function Restore({
           table: targetTable,
           profile,
           structure,
+          standalone,
         }),
       );
     } catch (e) {
@@ -100,6 +103,14 @@ export function Restore({
                 </dd>
                 <dt>Kapsam</dt>
                 <dd>{structure ? "Yalnızca yapı" : "Yapı ve veri"}</dd>
+                {plan.omitted && (plan.omitted.triggers > 0 || plan.omitted.foreign_keys > 0) && (
+                  <>
+                    <dt>Kopyaya dahil değil</dt>
+                    <dd>
+                      {plan.omitted.triggers} tetikleyici · {plan.omitted.foreign_keys} yabancı anahtar
+                    </dd>
+                  </>
+                )}
                 <dt>İçerik</dt>
                 <dd>
                   {num(Object.keys(plan.rows).length)} tablo ·{" "}
@@ -193,6 +204,24 @@ export function Restore({
                 Yalnızca yapı
                 <Switch checked={structure} onCheckedChange={setStructure} />
               </label>
+              {links && (
+                <div className="privilege-warning">
+                  <strong>Bağımsız tablo kopyası</strong>
+                  <p>
+                    Bu tabloda {links.triggers} tetikleyici ve {links.foreign_keys} yabancı anahtar var.
+                    Kopyada bu işlemler ve ilişki kontrolleri çalışmaz.
+                  </p>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={standalone}
+                      disabled={!!busy}
+                      onChange={(e) => setStandalone(e.currentTarget.checked)}
+                    />
+                    Tetikleyicileri ve yabancı anahtarları kopya dışında bırakmayı onaylıyorum.
+                  </label>
+                </div>
+              )}
               <p className="text-muted-foreground">
                 Prova geçici bir veritabanında çalışır. Mevcut nesnelerin üzerine yazılmaz.
               </p>
@@ -202,7 +231,7 @@ export function Restore({
               <Button disabled={!!busy} variant="outline" onClick={close}>
                 Vazgeç
               </Button>
-              <Button type="submit" disabled={!!busy || !profile}>
+              <Button type="submit" disabled={!!busy || !profile || (!!links && !standalone)}>
                 {busy ? <Spinner /> : error ? <RotateCcw /> : <Play />}
                 {busy || "Prova başlat"}
               </Button>

@@ -48,7 +48,14 @@ with tempfile.TemporaryDirectory() as tmp:
         db.execute("INSERT INTO sample.other VALUES (4),(5)")
         db.execute("CREATE SCHEMA linked")
         db.execute("CREATE TABLE linked.parent(id integer PRIMARY KEY)")
-        db.execute("CREATE TABLE linked.child(id integer REFERENCES linked.parent)")
+        db.execute("CREATE TABLE linked.child(id serial PRIMARY KEY, parent_id integer REFERENCES linked.parent)")
+        db.execute("CREATE INDEX child_parent ON linked.child (parent_id)")
+        db.execute("CREATE FUNCTION linked.audit() RETURNS trigger LANGUAGE plpgsql AS "
+                   "$$ BEGIN RETURN NEW; END $$")
+        db.execute("CREATE TRIGGER audit BEFORE INSERT ON linked.child FOR EACH ROW EXECUTE FUNCTION linked.audit()")
+        db.execute("INSERT INTO linked.parent VALUES (1)")
+        db.execute("INSERT INTO linked.child(parent_id) VALUES (1)")
+        db.execute("CREATE VIEW linked.unrelated AS SELECT * FROM sample.road")
         db.execute("CREATE SCHEMA simple")
         db.execute("CREATE TABLE simple.metrics(id integer)")
     pg.run("pg_dump", ["-Fc", "--compress=zstd:5", "-f", dump], source)
@@ -87,13 +94,25 @@ with tempfile.TemporaryDirectory() as tmp:
         assert not db.execute("SELECT 1 FROM pg_extension WHERE extname='postgis'").fetchone()
     linked = next(ns for ns in cat["schemas"] if ns["name"] == "linked")
     child = next(obj for obj in linked["tables"] if obj["name"] == "child")
+    assert child["links"] == {"triggers": 1, "foreign_keys": 1}
     try:
         pg.prepare(dump, cat, dict(schema_id=linked["id"], table_id=child["id"], schema="linked",
                    table="child", structure=True), work, admin, no_gis)
     except Problem as exc:
-        assert "pg_restore" in str(exc) and "PostGIS" not in str(exc)
+        assert "Bağımsız tablo" in str(exc) and "PostGIS" not in str(exc)
     else:
         raise AssertionError("Missing parent was ignored")
+    copy_params = dict(schema_id=linked["id"], table_id=child["id"], schema="detached",
+                       table="child_copy", structure=False, standalone=True)
+    plan = pg.prepare(dump, cat, copy_params, work, admin, no_gis)
+    assert plan["omitted"] == {"triggers": 1, "foreign_keys": 1}
+    pg.apply(plan, work, no_gis)
+    with pg.connect(pg.profile(no_gis)) as db:
+        assert db.execute("SELECT * FROM detached.child_copy").fetchall() == [(1, 1)]
+        assert db.execute("SELECT to_regclass('detached.parent')").fetchone()[0] is None
+        assert db.execute("SELECT count(*) FROM pg_indexes WHERE schemaname='detached'").fetchone()[0] == 2
+        assert db.execute("INSERT INTO detached.child_copy DEFAULT VALUES RETURNING id").fetchone()[0] == 2
+    print("PASS: standalone table, explicit omissions, unrelated views, indexes, owned sequence")
     print("PASS: mixed archive, ordinary table and schema, real PostGIS dependencies, unchanged target")
     for schema, table, structure in [("old", "copy_road", False), ("other", "new_road", True), ("recovered", "", False)]:
         params = dict(schema_id=s["id"], table_id=t["id"] if table else "", schema=schema,

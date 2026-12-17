@@ -4,6 +4,7 @@ import os
 import re
 import secrets
 import subprocess
+from collections import defaultdict
 from contextlib import contextmanager
 
 import psycopg
@@ -33,6 +34,12 @@ def run(tool, args, db=None):
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise Problem(f"{tool} başlatılamadı veya zaman aşımına uğradı.") from exc
     if result.returncode:
+        if tool == "pg_restore":
+            phase = ("Şema ve tablo tanımları" if "--section=pre-data" in args else
+                     "İndeksler ve kısıtlar" if "--section=post-data" in args else
+                     "Tablo verisi veya sayaçlar" if "--data-only" in args else
+                     "Paket provası" if "--single-transaction" in args else "Arşiv okuma")
+            raise Problem(f"{phase} aşamasında pg_restore başarısız. İlgili tipleri, şemaları ve bağımlılıkları kontrol edin.")
         raise Problem(f"{tool} başarısız. Sürümü, yetkileri ve nesne bağımlılıklarını kontrol edin.")
     return result.stdout.decode("utf-8", "replace")
 
@@ -44,6 +51,7 @@ def inspect(path):
     fields = dict(re.findall(r"^; +([^:\n]+): (.*)$", toc, re.M))
     schemas, tables, data, extensions = {}, {}, {}, []
     unsupported = []
+    links = defaultdict(lambda: {"foreign_keys": 0, "triggers": 0})
     for line in toc.splitlines():
         m = LINE.match(line)
         if not m:
@@ -55,6 +63,12 @@ def inspect(path):
                 schemas[parts[2]] = key
             else:
                 unsupported.append(key)
+        elif text.startswith(("TRIGGER ", "FK CONSTRAINT ")):
+            offset = 1 if parts[0] == "TRIGGER" else 2
+            if len(parts) < offset + 4:
+                unsupported.append(key)
+                continue
+            links[tuple(parts[offset:offset+2])]["triggers" if offset == 1 else "foreign_keys"] += 1
         elif text.startswith("EXTENSION - "):
             extensions.append(parts[2])
         elif text.startswith(("BLOB ", "BLOBS ", "LARGE OBJECT ", "POLICY ", "ROW SECURITY ", "MATERIALIZED VIEW ")):
@@ -71,7 +85,7 @@ def inspect(path):
             group[pair] = key
             schemas.setdefault(pair[0], "schema-" + pair[0])
     entries = [dict(id=ident, name=s, tables=[
-        dict(id=tid, name=t, data_id=data.get((s, t)))
+        dict(id=tid, name=t, data_id=data.get((s, t)), links=links.get((s, t)))
         for (ns, t), tid in tables.items() if ns == s]) for s, ident in sorted(schemas.items())]
     return dict(database=fields.get("dbname"), version=fields.get("Dumped from database version"),
                 dump_version=fields.get("Dumped by pg_dump version"), compression=fields.get("Compression"),
@@ -177,6 +191,54 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def table_definition(path, work, schema, table, standalone):
+    """Keep archive order. Follow ownership edges, never all reverse dependencies."""
+    ident = table["id"]
+    name = identifier(table["name"])
+    entries, deps = {}, defaultdict(set)
+    last = None
+    for line in run("pg_restore", ["--list", "--verbose", path]).splitlines():
+        match = LINE.match(line)
+        if match:
+            last = match[1]
+            if last in entries:
+                raise Problem("Yinelenen katalog kimliği.")
+            entries[last] = match[2]
+        elif last and line.startswith(";") and "depends on:" in line:
+            deps[last].update(line.split("depends on:", 1)[1].split())
+    if not entries.get(ident, "").startswith(f"TABLE {schema} {name} "):
+        raise Problem("Tablo tanımı katalogla eşleşmiyor.")
+    selected = {ident}
+    sequences = set()
+    omitted = {"foreign_keys": 0, "triggers": 0}
+    for key, text in entries.items():
+        direct = ident in deps[key]
+        if text.startswith((f"TRIGGER {schema} {name} ", f"FK CONSTRAINT {schema} {name} ")):
+            if not direct:
+                raise Problem("Tablo bağımlılığı doğrulanamadı.")
+            omitted["triggers" if text.startswith("TRIGGER ") else "foreign_keys"] += 1
+        elif text.startswith(f"RULE {schema} {name} "):
+            raise Problem("Yeniden yazma kuralı olan tablolar için bağımlılık incelemesi gerekiyor.")
+        elif direct and text.startswith(f"SEQUENCE {schema} "):
+            sequences.add(key)
+        elif direct and text.startswith(("DEFAULT ", "CONSTRAINT ", "CHECK CONSTRAINT ", "INDEX ",
+                                        "STATISTICS ", "COMMENT ", "TABLE AM ")):
+            selected.add(key)
+    if (table.get("links") or {"foreign_keys": 0, "triggers": 0}) != omitted:
+        raise Problem("Tablo bağımlılıkları katalogla eşleşmiyor. Kataloğu yeniden açın.")
+    if any(omitted.values()) and not standalone:
+        raise Problem("Tabloda tetikleyici veya yabancı anahtar var. Bunları dışarıda bırakmak için "
+                      "Bağımsız tablo kopyası seçeneğini onaylayın.")
+    selected.update(sequences)
+    for key, text in entries.items():
+        if text.startswith(("SEQUENCE OWNED BY ", "COMMENT ")) and deps[key] & sequences:
+            selected.add(key)
+    # pg_restore accepts numeric dump IDs. Never copy object names into control files.
+    manifest = work / "definition.list"
+    manifest.write_text("".join(f"{key};\n" for key in entries if key in selected), encoding="ascii")
+    return manifest, omitted
+
+
 def prepare(path, cat, params, work, stage_dsn, target_dsn):
     schema = next((s for s in cat["schemas"] if s["id"] == params["schema_id"]), None)
     if not schema or not (cat["version"] or "").startswith("16."):
@@ -197,7 +259,14 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
     superuser, existing, installed = precheck(target, dst, dest)
     args = ["--exit-on-error", *OPTIONS]
     package = work / "approved.dump"
-    schema_filter = ["--schema", src, "--strict-names"]
+    omitted = None
+    if table:
+        definition, omitted = table_definition(path, work, src, table, params.get("standalone") is True)
+        schema_filter = ["--use-list", definition]
+    else:
+        if params.get("standalone"):
+            raise Problem("Bağımsız kopya yalnızca tek tablo için kullanılabilir.")
+        schema_filter = ["--schema", src]
     ids = [t["data_id"] for t in selected]
     gis = "postgis" in cat["extensions"]
     if src in ("tiger", "tiger_data", "topology") or dst in ("tiger", "tiger_data", "topology"):
@@ -208,7 +277,7 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
                 c.execute("CREATE EXTENSION postgis")
             if src != "public":
                 c.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(src)))
-            run("pg_restore", [*args, *schema_filter, "--section=pre-data", path], tmp)
+            run("pg_restore", [*args, *schema_filter, *([] if table else ["--strict-names"]), "--section=pre-data", path], tmp)
             bad = c.execute("""
                 SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid
                 WHERE n.nspname=%s AND (c.relispartition OR c.relkind IN ('p','m','f') OR c.relrowsecurity)
@@ -245,7 +314,7 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
                 selection.write_text("\n".join(lines)+"\n", encoding="utf8")
                 run("pg_restore", [*args, "--data-only", "--use-list", selection, path], tmp)
             # The pre-data pass already validated the schema. Tables may have no post-data.
-            run("pg_restore", [*args, "--schema", src, "--section=post-data", path], tmp)
+            run("pg_restore", [*args, *schema_filter, "--section=post-data", path], tmp)
             if c.execute("SELECT 1 FROM pg_proc p JOIN pg_namespace n ON p.pronamespace=n.oid "
                          "WHERE n.nspname=%s AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE "
                          "d.classid='pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e')", (src,)).fetchone():
@@ -298,7 +367,7 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
                       "veya PostGIS etkin bir hedef seçip provayı tekrarlayın. Hedefe yazılmadı.") from None
     script = work / "restore.sql"
     run("pg_restore", [*OPTIONS, "--file", script, package])
-    return dict(rows=expected, existing=existing, schema=dst, table=dest,
+    return dict(rows=expected, existing=existing, schema=dst, table=dest, omitted=omitted,
                 superuser=superuser, user=target["user"],
                 database=target["dbname"], host=target["host"], sha256=digest(script))
 

@@ -50,7 +50,8 @@ export type State = {
   active: string | null;
   error: string;
 };
-export type Relation = { id: string; name: string; data_id?: string };
+type TableLinks = { foreign_keys: number; triggers: number };
+export type Relation = { id: string; name: string; data_id?: string; links?: TableLinks | null };
 export type Schema = { id: string; name: string; tables: Relation[] };
 export type Selection = { item: Backup; schema: Schema; table?: Relation };
 export type Catalog = {
@@ -67,6 +68,7 @@ export type Catalog = {
   ambiguous: number;
 };
 export type Plan = {
+  omitted?: TableLinks | null;
   superuser: boolean;
   user: string;
   token: string;
