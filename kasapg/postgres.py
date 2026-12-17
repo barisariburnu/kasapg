@@ -12,10 +12,15 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 
 from .source import Problem
+from . import dependencies
 
 SAFE = re.compile(r"[^\W\d][\w$]*\Z", re.UNICODE)
 OPTIONS = ["--no-owner", "--no-privileges", "--no-tablespaces"]
 LINE = re.compile(r"^(\d+); \d+ \d+ (.+)$")
+
+
+class ForeignKeyViolation(Problem):
+    """Sanitized psql error for a rolled-back transaction."""
 
 
 def run(tool, args, db=None):
@@ -29,11 +34,14 @@ def run(tool, args, db=None):
         args = ["--no-password", "--dbname", db["dbname"], *args]
     try:
         result = subprocess.run([tool, *args], env=env, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE if tool == "psql" else subprocess.DEVNULL,
                                 timeout=3600)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise Problem(f"{tool} başlatılamadı veya zaman aşımına uğradı.") from exc
     if result.returncode:
+        if tool == "psql" and result.returncode == 3 and re.search(rb"ERROR:\s+23503\b", result.stderr):
+            raise ForeignKeyViolation("Yabancı anahtar doğrulanamadı. Hedefteki ilişkili kayıtları kontrol edin. "
+                                      "Aktarım geri alındı.")
         if tool == "pg_restore":
             phase = ("Şema ve tablo tanımları" if "--section=pre-data" in args else
                      "İndeksler ve kısıtlar" if "--section=post-data" in args else
@@ -67,7 +75,8 @@ def inspect(path):
     schemas, tables, data, extensions = {}, {}, {}, []
     unsupported = []
     links = defaultdict(lambda: {"foreign_keys": 0, "triggers": 0})
-    graph, _ = toc_graph(toc)
+    graph, deps = toc_graph(toc)
+    external = dependencies.external_keys(graph, deps)
     for key, text in graph.items():
         parts = text.split()
         if text.startswith("SCHEMA - "):
@@ -96,7 +105,7 @@ def inspect(path):
                 raise Problem("Tablo kimliği belirsiz.")
             group[pair] = key
             schemas.setdefault(pair[0], "schema-" + pair[0])
-    entries = [dict(id=ident, name=s, tables=[
+    entries = [dict(id=ident, name=s, external_foreign_keys=len(external[s]), tables=[
         dict(id=tid, name=t, data_id=data.get((s, t)), links=links.get((s, t)))
         for (ns, t), tid in tables.items() if ns == s]) for s, ident in sorted(schemas.items())]
     return dict(database=fields.get("dbname"), version=fields.get("Dumped from database version"),
@@ -181,8 +190,10 @@ def precheck(db, schema, table):
     with target_connection(db) as conn:
         superuser = target_role(conn)
         exists = conn.execute("SELECT 1 FROM pg_namespace WHERE nspname=%s", (schema,)).fetchone()
-        if exists and not table:
-            raise Problem("Hedef şema zaten var. Yeni bir şema adı seçin.")
+        if exists and not table and conn.execute(
+                "SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace "
+                "WHERE n.nspname=%s AND c.relkind IN ('r','p','v','m','S','f')", (schema,)).fetchone():
+            raise Problem("Hedef şemada tablo veya ilişki zaten var. Yeni bir şema adı seçin.")
         if exists and conn.execute("SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
                                    "WHERE n.nspname=%s AND c.relname=%s", (schema, table)).fetchone():
             raise Problem("Hedef tablo zaten var. Yeni bir ad seçin.")
@@ -237,16 +248,27 @@ def table_definition(entries, deps, schema, table, standalone):
     return selected, omitted
 
 
-def definitions(path, work, schema, table, standalone):
+def definitions(path, work, schema, table, standalone, omit_external):
     """Follow function edges from every selected definition, including indexes and defaults."""
     entries, deps = toc_graph(run("pg_restore", ["--list", "--verbose", path]))
+    external = {}
     if table:
+        if omit_external:
+            raise Problem("Dış ilişki seçeneği yalnızca tüm şema için geçerlidir.")
         selected, omitted = table_definition(entries, deps, schema, table, standalone)
     else:
         if standalone:
             raise Problem("Bağımsız kopya yalnızca tek tablo için kullanılabilir.")
         scoped, _ = toc_graph(run("pg_restore", ["--list", "--schema", schema, path]))
         selected, omitted = set(scoped), None
+        external = dependencies.external_keys(entries, deps)[schema]
+        if not external.keys() <= selected:
+            raise Problem("Yabancı anahtar listesi şema seçimiyle eşleşmiyor.")
+        selected.difference_update(external)
+        selected.difference_update({k for k in selected if entries[k].startswith("COMMENT ") and deps[k] & external.keys()})
+        if omit_external:
+            omitted = dict(foreign_keys=len(external), triggers=0)
+            external = {}
     pending = list(selected)
     while pending:
         key = pending.pop()
@@ -258,7 +280,7 @@ def definitions(path, work, schema, table, standalone):
     namespaces = {identifier(f.split()[1]) for f in functions}
     manifest = work / "definition.list"
     manifest.write_text("".join(f"{k};\n" for k in entries if k in selected), encoding="ascii")
-    return manifest, omitted, namespaces, len(functions)
+    return manifest, omitted, namespaces, len(functions), external
 
 
 def routines(conn, namespaces, renamed=()):
@@ -302,30 +324,28 @@ def move_functions(conn, functions, src, dst):
             sql.Identifier(dst)))
 
 
-def function_targets(db, functions, dst, existing):
-    """Refuse collisions, including overloads that could change call resolution."""
+def function_targets(source, db, functions, dst, existing):
     present = {dst} if existing else set()
     extra = {ns for ns, _, _, _ in functions} - {dst}
-    if extra or (existing and functions):
-        with target_connection(db) as conn:
-            for ns in sorted(extra):
-                row = conn.execute("SELECT has_schema_privilege(oid,'CREATE') FROM pg_catalog.pg_namespace "
-                                   "WHERE nspname=%s", (ns,)).fetchone()
-                if row:
-                    if not row[0]:
-                        raise Problem("Bağımlı fonksiyonun şemasında oluşturma yetkisi yok.")
-                    present.add(ns)
-                elif not conn.execute("SELECT has_database_privilege(current_database(),'CREATE')").fetchone()[0]:
-                    raise Problem("Bağımlı fonksiyon için şema oluşturma yetkisi yok.")
-            for ns, name, _, _ in functions:
-                if ns in present and conn.execute(
-                        "SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace "
-                        "WHERE n.nspname=%s AND p.proname=%s", (ns, name)).fetchone():
-                    raise Problem("Hedefte aynı adlı fonksiyon zaten var. Mevcut tanımın üzerine yazılamaz.")
-    return present
+    if not extra and not existing:
+        return present, set(), [(ns, name, []) for ns, name in sorted({f[:2] for f in functions})]
+    if not functions:
+        return present, set(), []
+    with target_connection(db) as conn:
+        reused, guards = dependencies.compare_functions(source, conn, functions)
+        for ns in sorted(extra):
+            row = conn.execute("SELECT has_schema_privilege(oid,'CREATE') FROM pg_catalog.pg_namespace "
+                               "WHERE nspname=%s", (ns,)).fetchone()
+            if row:
+                if not row[0] and any(f[0] == ns and f[3] not in reused for f in functions):
+                    raise Problem("Bağımlı fonksiyonun şemasında oluşturma yetkisi yok.")
+                present.add(ns)
+            elif not conn.execute("SELECT has_database_privilege(current_database(),'CREATE')").fetchone()[0]:
+                raise Problem("Bağımlı fonksiyon için şema oluşturma yetkisi yok.")
+    return present, reused, guards
 
 
-def package_scope(conn, work, tmp, package, dst, dest, functions, present):
+def package_scope(conn, work, tmp, package, dst, dest, functions, present, reused):
     # A table-only pg_dump would silently lose functions. This database contains
     # only the selected definitions. Exclude extension-owned relations explicitly.
     namespaces = {dst} | {ns for ns, _, _, _ in functions}
@@ -341,8 +361,9 @@ def package_scope(conn, work, tmp, package, dst, dest, functions, present):
         """, (sorted(namespaces),)):
             scope += ["--exclude-table", sql.Identifier(ns, rel).as_string(conn)]
     run("pg_dump", ["-Fc", *OPTIONS, *scope, "--file", package], tmp)
-    # The same numeric list controls rehearsal and the final reviewed SQL.
-    entries, _ = toc_graph(run("pg_restore", ["--list", package]))
+    toc = run("pg_restore", ["--list", "--verbose", package])
+    entries, deps = toc_graph(toc)
+    skip = dependencies.skip_reused(toc, entries, deps, reused)
     listing = work / "package.list"
     include = []
     for key, text in entries.items():
@@ -350,9 +371,12 @@ def package_scope(conn, work, tmp, package, dst, dest, functions, present):
             continue
         if text.startswith("COMMENT - SCHEMA ") and text.split()[3] in present:
             continue
-        include.append(key + ";\n")
-    listing.write_text("".join(include), encoding="ascii")
-    return ["--use-list", listing]
+        include.append(key)
+    # Rehearsal needs the equivalent definitions in the empty database.
+    listing.write_text("".join(f"{k};\n" for k in include), encoding="ascii")
+    publish = work / "publish.list"
+    publish.write_text("".join(f"{k};\n" for k in include if k not in skip), encoding="ascii")
+    return ["--use-list", listing], ["--use-list", publish]
 
 
 def prepare(path, cat, params, work, stage_dsn, target_dsn):
@@ -375,8 +399,12 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
     superuser, existing, installed = precheck(target, dst, dest)
     args = ["--exit-on-error", *OPTIONS]
     package = work / "approved.dump"
-    definition, omitted, namespaces, expected_functions = definitions(
-        path, work, src, table, params.get("standalone") is True)
+    definition, omitted, namespaces, expected_functions, external = definitions(
+        path, work, src, table, params.get("standalone") is True, params.get("omit_external_keys") is True)
+    parents = {(identifier(ns), identifier(rel)) for ns, rel in external.values()}
+    if any(ns == dst for ns, _ in parents):
+        raise Problem("Hedef şema, dış ilişkinin kaynak şemasıyla çakışıyor.")
+    foreign_sql = []
     if src != dst and dst in namespaces:
         raise Problem("Hedef şema, bağımlı bir fonksiyonun şemasıyla çakışıyor.")
     schema_filter = ["--use-list", definition]
@@ -400,6 +428,19 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
                 """, (src,)).fetchone()
             if bad:
                 raise Problem("Bölümlü tablo, yabancı tablo, RLS veya materyalize görünüm desteklenmiyor.")
+            if external:
+                # Resolve the foreign keys on empty tables, before loading any rows.
+                # Actual row references are validated by PostgreSQL in the target transaction.
+                with target_connection(target) as conn:
+                    for ns, rel in sorted(parents):
+                        dependencies.reference_stub(c, conn, ns, rel)
+                keys = work / "foreign.list"
+                keys.write_text("".join(f"{key};\n" for key in external), encoding="ascii")
+                try:
+                    run("pg_restore", [*args, "--use-list", keys, "--section=post-data", path], tmp)
+                except Problem:
+                    raise Problem("Dış yabancı anahtarlar hedefteki sütun ve anahtarlarla uyumlu değil.") from None
+                foreign_sql = dependencies.collect_keys(c, src, dst, parents, len(external))
             if not params["structure"]:
                 listing = run("pg_restore", ["--list", path])
                 lines = []
@@ -449,9 +490,13 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
             functions = routines(c, function_schemas)
             if len(functions) != expected_functions:
                 raise Problem("Paketin fonksiyon kapsamı seçimle eşleşmiyor.")
-            present = function_targets(target, functions, dst, existing)
-            package_filter = package_scope(c, work, tmp, package, dst, dest, functions, present)
-            signatures = [f"{ns}.{name}({types})" for ns, name, types, _ in functions]
+            present, reused, guards = function_targets(c, target, functions, dst, existing)
+            if existing and not table and not any(f[0] == dst and f[3] in reused for f in functions):
+                raise Problem("Hedef şema zaten var. Yeni bir şema adı seçin.")
+            package_filter, publish_filter = package_scope(c, work, tmp, package, dst, dest, functions, present, reused)
+            signatures, shared = [], []
+            for ns, name, types, oid in functions:
+                (shared if oid in reused else signatures).append(f"{ns}.{name}({types})")
     manifest = inspect(package)
     actual = {(s["name"], t["name"]) for s in manifest["schemas"] for t in s["tables"]}
     if actual != {(dst, name) for name in names}:
@@ -486,19 +531,19 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
         raise Problem("Bu seçim PostGIS gerektiriyor. Hedef veritabanında PostGIS’i etkinleştirin "
                       "veya PostGIS etkin bir hedef seçip provayı tekrarlayın. Hedefe yazılmadı.") from None
     script = work / "restore.sql"
-    run("pg_restore", [*OPTIONS, *package_filter, "--file", script, package])
+    run("pg_restore", [*OPTIONS, *publish_filter, "--file", script, package])
+    if foreign_sql:
+        with script.open("a", encoding="utf8", newline="\n") as out:
+            out.write("\nSET LOCAL search_path = pg_catalog;\n" + "\n".join(foreign_sql) + "\n")
     return dict(rows=expected, existing=existing, schema=dst, table=dest, omitted=omitted, functions=signatures,
+                references=sorted(f"{ns}.{rel}" for ns, rel in parents),
                 new_schemas=sorted(function_schemas - present),
-                function_names=sorted({(ns, name) for ns, name, _, _ in functions}),
+                reused_functions=shared, function_guards=guards,
                 superuser=superuser, user=target["user"],
                 database=target["dbname"], host=target["host"], sha256=digest(script))
 
 
-def apply(plan, work, target_dsn, *, confirm_superuser=False, confirm_functions=False):
-    if plan.get("functions") and confirm_functions is not True:
-        raise Problem("Fonksiyon aktarımı için açık onay gerekiyor.")
-    if plan["superuser"] and confirm_superuser is not True:
-        raise Problem("Süper kullanıcı ile aktarım için açık onay gerekiyor.")
+def apply(plan, work, target_dsn):
     db = profile(target_dsn)
     schema, table = plan["schema"], plan["table"]
     script = work / "restore.sql"
@@ -512,23 +557,21 @@ def apply(plan, work, target_dsn, *, confirm_superuser=False, confirm_functions=
     guards = work / "before.sql"
     verify = work / "after.sql"
     with target_connection(db) as c:
+        dependencies.recheck_functions(c, plan["function_guards"])
         start = "SET LOCAL lock_timeout='10s'; SELECT pg_advisory_xact_lock(716248201);\n"
         # Recheck on the actual psql session, before the first DDL statement.
         start += sql.SQL("SELECT 1 / ((current_user = {} AND current_setting('is_superuser')::bool = {})::int);\n").format(
             sql.Literal(plan["user"]), sql.Literal(superuser)).as_string(c)
-        for ns, name in plan["function_names"]:
-            start += sql.SQL(
-                "SELECT 1 / (NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p "
-                "JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace "
-                "WHERE n.nspname={} AND p.proname={}))::int;\n"
-            ).format(sql.Literal(ns), sql.Literal(name)).as_string(c)
-        if table and not exists and not plan["functions"]:
+        start += dependencies.function_guards(c, plan["function_guards"])
+        if table and not exists and not plan["function_guards"]:
             start += sql.SQL("CREATE SCHEMA {};\n").format(sql.Identifier(schema)).as_string(c)
         guards.write_text(start, encoding="utf8")
         verify.write_text("\n".join(sql.SQL("SELECT 1 / ((SELECT count(*) FROM {}) = {})::int;").format(
             sql.Identifier(schema, name), sql.Literal(count)).as_string(c) for name, count in plan["rows"].items()), encoding="utf8")
     try:
-        run("psql", ["-X", "--single-transaction", "-v", "ON_ERROR_STOP=1", "-f", guards,
+        run("psql", ["-X", "--single-transaction", "-v", "VERBOSITY=sqlstate", "-v", "ON_ERROR_STOP=1", "-f", guards,
                      "-f", script, "-f", verify], db)
+    except ForeignKeyViolation:
+        raise
     except Problem as exc:
         raise Problem("Hedef işlemi doğrulanamadı. Yeniden denemeden önce hedefi kontrol edin.") from exc

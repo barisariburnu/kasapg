@@ -6,6 +6,7 @@
 |---|---|---|
 | `kasapg/source.py` | Yerel dizin, SFTP, eşleştirme, anlık kopya ve şifre çözme | Kaynakta dosya oluşturmaz. Özel metadata dışarı çıkmaz. |
 | `kasapg/profiles.py` | Depolama, kaynak ve hedef profilleri, doğrulama, şifreli kayıt ve bağlantı testi | İstemciden serbest DSN almaz. Parolaları yalnızca sunucuda çözer. |
+| `kasapg/dependencies.py` | Fonksiyon tanımlarını karşılaştırma ve şemalar arası yabancı anahtarlar | Prova sırasında hedeften yalnızca katalog bilgisi okur. |
 | `kasapg/postgres.py` | TOC okuma, ad denetimi, hazırlık, prova, hedef işlemi | Bağlantı bilgisini tarayıcıdan kabul etmez. |
 | `kasapg/auth.py` | İlk kurulum ve scrypt doğrulaması | Parola özeti bir kez oluşturulur. Açık parola saklanmaz. |
 | `kasapg/app.py` | Oturum, HTTP API, tarama zamanlaması, tek iş, onay ve geçmiş | Tek süreçte çalışır. Katalog ve onaylar bellektedir. |
@@ -30,12 +31,12 @@
 | `POST /setup` | İlk yerel girişte benzersiz parolayı kaydeder ve oturum açar. |
 | `GET /session`, `POST /login`, `POST /logout` | İlk kurulum ve oturum durumu, tek oturum açma veya kapatma |
 | `GET /api`, `POST /api/scan` | Katalog özeti, hedef adları veya tarama işi |
-| `POST /api/profiles` | Hedef bağlantısını doğrular. Süper kullanıcıda açık onay yoksa kayıt yapmadan `confirmation_required` döner. Başarılı kayıt bekleyen planları iptal eder. |
+| `POST /api/profiles` | Hedef bağlantısını doğrular. Başarılı kayıt bekleyen planları iptal eder. |
 | `POST /api/profiles/test` | Hedef için `schemas`, `tls_supported` ve `superuser` veya depolama alanındaki gruplar |
 | `POST /api/profiles/{id}/delete` | İlişkisiz kaydı siler. Yedeklere ve hedef nesnelere dokunmaz. |
 | `GET /api/catalog/{id}`, `POST /api/catalog/{id}` | Bellekteki içerik veya okuma işi |
-| `POST /api/plans` | Kimliklerle prova. Tetikleyici ve yabancı anahtarları dışlamak için açık `standalone` onayı gerekir. Plan `omitted` ile dışlanan adetleri, `functions` ile fonksiyon imzalarını ve `new_schemas` ile yeni şemaları bildirir. CHECK kısıtları korunur. |
-| `POST /api/plans/{token}/approve` | Tek kullanımlık aktarım onayı. Fonksiyonlar için `confirm_functions`, süper kullanıcı için `confirm_superuser` ayrı ayrı mantıksal `true` olmalı. |
+| `POST /api/plans` | Tek tabloda tetikleyici ve yabancı anahtarları dışlamak için `standalone`, tüm şemada yalnızca dış yabancı anahtarları dışlamak için `omit_external_keys` gerekir. Plan dışlanan adetleri `omitted`, yeni ve eşleşen fonksiyonları `functions` ve `reused_functions`, dış tabloları `references`, yeni şemaları `new_schemas` ile bildirir. |
+| `POST /api/plans/{token}/approve` | Tek kullanımlık plan onayı profil, hedef, fonksiyonlar ve rolü kapsar. Ek onay alanı gerekmez. |
 | `GET /api/jobs/{id}`, `GET /api/history` | Anlık iş durumu veya son 100 özet |
 
 POST çağrıları uygulama başlığını ve en fazla 64 KB içerik uzunluğunu gerektirir. Özel SSH anahtarı yalnızca test ve kayıt isteğinde gönderilir. Yanıtta sadece kayıt durumu bulunur. Yüklenen anahtar bellekte ayrıştırılır. Bağlantı sırasında sunucu parmak izi doğrulanmadan kimlik doğrulamasına geçilmez. API çağrıları oturum çereziyle korunur. Erişim günlüklerinde URL ve çerez kaydı tutmayın. Ters proxy de onay belirtecini kaydetmemelidir.

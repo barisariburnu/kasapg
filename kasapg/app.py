@@ -279,9 +279,6 @@ def save_profile(data: dict):
     if data.get("kind") != "target":
         return change_profile(data=data)
     raw = data.copy()
-    confirmed = raw.pop("confirm_superuser", False)
-    if type(confirmed) is not bool:
-        raise Problem("Süper kullanıcı onayı geçersiz.")
     with lock:
         snapshot = store.data
         row = store.candidate(raw)
@@ -290,9 +287,7 @@ def save_profile(data: dict):
         if previous and row == dict(previous, enabled=False):
             return change_profile(data=raw)
     # A direct save must enforce the same role check as the connection test.
-    result = check_target(row)
-    if result["superuser"] and not confirmed:
-        return dict(confirmation_required=True, **result)
+    check_target(row)
     with lock:
         if store.data is not snapshot:
             raise Problem("Profiller değişti. Hedefi yeniden açın.")
@@ -384,6 +379,7 @@ class Selection(BaseModel):
     profile: str
     structure: bool = False
     standalone: StrictBool = False
+    omit_external_keys: StrictBool = False
 
 
 @app.post("/api/plans", dependencies=protected)
@@ -407,36 +403,26 @@ def plan(data: Selection):
             expires = time.time()+900
             with lock:
                 plans[token] = tmp, result, target, expires, data.profile
-            return dict(token=token, expires=expires, **{k: v for k, v in result.items() if k != "function_names"})
+            return dict(token=token, expires=expires, **{k: v for k, v in result.items() if k != "function_guards"})
         except Exception:
             tmp.cleanup()
             raise
     return submit(f"Prova · {item['label']} → {data.profile} / {data.schema}.{data.table}", build)
 
 
-class Approval(BaseModel):
-    confirm_functions: StrictBool = False
-    confirm_superuser: StrictBool = False
-
-
 @app.post("/api/plans/{token}/approve", dependencies=protected)
-def approve(token: str, approval: Approval):
+def approve(token: str):
     with lock:
         if active:
             raise HTTPException(409, "Başka bir işlem devam ediyor.")
         if token not in plans:
             raise Problem("Plan geçersiz veya kullanılmış.")
         tmp, result, target, expires, name = plans[token]
-        if result["superuser"] and not approval.confirm_superuser:
-            raise Problem("Süper kullanıcı ile aktarım için açık onay gerekiyor.")
-        if result.get("functions") and not approval.confirm_functions:
-            raise Problem("Fonksiyon aktarımı için açık onay gerekiyor.")
         del plans[token]
         def publish():
             with tmp:
                 if time.time() >= expires or resolve_target(name) != target:
                     raise Problem("Planın süresi geçti veya hedef değişti.")
-                postgres.apply(result, Path(tmp.name), target, confirm_superuser=approval.confirm_superuser,
-                               confirm_functions=approval.confirm_functions)
+                postgres.apply(result, Path(tmp.name), target)
                 return {"rows": result["rows"]}
         return submit(f"Aktarım · {name} / {result['schema']}.{result['table'] or '*'}", publish)

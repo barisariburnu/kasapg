@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { DialogFooter } from "@/components/ui/dialog";
-import { SuperuserConsent, FieldGroup, Modal, Notice, Select, Spinner } from "@/components/common";
+import { FieldGroup, Modal, Notice, Select, Spinner } from "@/components/common";
 import { date, message, num, runJob, type Selection, type Plan } from "@/lib/api";
 import { ProfileEditor, type Shared } from "./profiles";
 
@@ -27,13 +27,11 @@ export function Restore({
   const [structure, setStructure] = useState(Boolean(table && !table.data_id));
   const [standalone, setStandalone] = useState(false);
   const links = table?.links;
-  const [functionsConfirmed, confirmFunctions] = useState(false);
+  const [omitExternal, setOmitExternal] = useState(false);
   const needsConsent = !!links && !standalone;
   const [adding, add] = useState(false);
   const [schemas, setSchemas] = useState<string[]>([]);
-  const [confirmed, confirmRole] = useState(false);
   const [plan, setPlan] = useState<Plan>();
-  const needsApproval = (plan?.superuser && !confirmed) || (!!plan?.functions.length && !functionsConfirmed);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -41,8 +39,6 @@ export function Restore({
   async function prepare(e: FormEvent) {
     e.preventDefault();
     if (busy || !profile || needsConsent) return;
-    confirmRole(false);
-    confirmFunctions(false);
     setBusy("Prova sürüyor…");
     setError("");
     try {
@@ -56,6 +52,7 @@ export function Restore({
           profile,
           structure,
           standalone,
+          omit_external_keys: omitExternal,
         }),
       );
     } catch (e) {
@@ -65,14 +62,11 @@ export function Restore({
     }
   }
   async function approve() {
-    if (!plan || busy || needsApproval) return;
+    if (!plan || busy) return;
     setBusy("Hedefe aktarılıyor…");
     setError("");
     try {
-      await runJob("api/plans/" + plan.token + "/approve", {
-        confirm_superuser: confirmed,
-        confirm_functions: functionsConfirmed,
-      });
+      await runJob("api/plans/" + plan.token + "/approve");
       setDone(true);
     } catch (e) {
       setError(message(e));
@@ -101,7 +95,10 @@ export function Restore({
                 <dt>Sunucu</dt>
                 <dd>{plan.host}</dd>
                 <dt>Kullanıcı</dt>
-                <dd>{plan.user}</dd>
+                <dd>
+                  {plan.user}
+                  {plan.superuser ? " · Süper kullanıcı" : ""}
+                </dd>
                 <dt>Veritabanı</dt>
                 <dd>{plan.database}</dd>
                 <dt>Hedef</dt>
@@ -136,39 +133,39 @@ export function Restore({
                   </>
                 )}
               </dl>
-              {plan.functions.length > 0 && (
-                <div className="privilege-warning">
-                  <strong>
-                    {num(plan.functions.length)} fonksiyon {done ? "aktarıldı" : "aktarılacak"}
-                  </strong>
-                  <div className="max-h-32 overflow-y-auto text-xs [overflow-wrap:anywhere]">
-                    {plan.functions.map((signature) => (
-                      <div key={signature}>
-                        <code>{signature}</code>
+              {[
+                {
+                  label: done ? "Oluşturulan fonksiyonlar" : "Oluşturulacak fonksiyonlar",
+                  items: plan.functions,
+                },
+                { label: "Hedefteki eşleşen fonksiyonlar", items: plan.reused_functions },
+                { label: "Dış ilişkilerin bağlı olduğu tablolar", items: plan.references },
+              ].map(
+                ({ label, items }) =>
+                  items.length > 0 && (
+                    <details
+                      key={label}
+                      className="rounded-md border px-3 py-2 text-sm"
+                      open={items.length <= 3}
+                    >
+                      <summary className="cursor-pointer font-medium">
+                        {label} ({num(items.length)})
+                      </summary>
+                      <div className="mt-2 max-h-32 overflow-y-auto text-xs [overflow-wrap:anywhere]">
+                        {items.map((item) => (
+                          <div key={item}>
+                            <code>{item}</code>
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                  {!done && (
-                    <>
-                      <p>
-                        CHECK kısıtları korunur. Fonksiyonlar veri yüklenirken veya daha sonra hedefte
-                        çalışabilir. Yalnızca güvendiğiniz yedekleri onaylayın.
-                      </p>
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={functionsConfirmed}
-                          disabled={!!busy}
-                          onChange={(e) => confirmFunctions(e.currentTarget.checked)}
-                        />
-                        Listelenen fonksiyonların hedefte oluşturulmasını onaylıyorum.
-                      </label>
-                    </>
-                  )}
-                </div>
+                    </details>
+                  ),
               )}
-              {plan.superuser && !done && (
-                <SuperuserConsent restore checked={confirmed} onChange={confirmRole} disabled={!!busy} />
+              {!done && plan.references.length > 0 && (
+                <p className="text-muted-foreground text-sm">
+                  Dış anahtarların yapısı doğrulandı. Satırların hedefteki kayıtlarla eşleşmesi aktarım
+                  sırasında denetlenecek.
+                </p>
               )}
             </div>
             <DialogFooter variant="bordered">
@@ -182,7 +179,7 @@ export function Restore({
                   <Button variant="outline" disabled={!!busy} onClick={() => setPlan(undefined)}>
                     Geri dön
                   </Button>
-                  <Button disabled={!!busy || needsApproval} onClick={approve}>
+                  <Button disabled={!!busy} onClick={approve}>
                     {busy ? <Spinner /> : <ArrowRight />}
                     {busy || "Onayla ve hedefe yükle"}
                   </Button>
@@ -248,6 +245,24 @@ export function Restore({
                 Yalnızca yapı
                 <Switch checked={structure} onCheckedChange={setStructure} />
               </label>
+              {!table && schema.external_foreign_keys > 0 && (
+                <div className="privilege-warning">
+                  <strong>Şemalar arası ilişkiler</strong>
+                  <p>
+                    {num(schema.external_foreign_keys)} yabancı anahtar başka şemalardaki tablolara bağlı. Bu
+                    tabloların hedefte bulunması gerekir.
+                  </p>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={omitExternal}
+                      disabled={!!busy}
+                      onChange={(e) => setOmitExternal(e.currentTarget.checked)}
+                    />
+                    Yalnızca diğer şemalara giden yabancı anahtarları kopyadan çıkar
+                  </label>
+                </div>
+              )}
               {links && (
                 <div className="privilege-warning">
                   <strong>Bağımsız tablo kopyası</strong>

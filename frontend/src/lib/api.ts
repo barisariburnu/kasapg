@@ -57,7 +57,7 @@ export type Relation = {
   data_id?: string;
   links?: TableLinks | null;
 };
-export type Schema = { id: string; name: string; tables: Relation[] };
+export type Schema = { id: string; name: string; external_foreign_keys: number; tables: Relation[] };
 export type Selection = { item: Backup; schema: Schema; table?: Relation };
 export type Catalog = {
   database: string;
@@ -75,6 +75,8 @@ export type Catalog = {
 export type Plan = {
   omitted?: TableLinks | null;
   functions: string[];
+  reused_functions: string[];
+  references: string[];
   new_schemas: string[];
   superuser: boolean;
   user: string;

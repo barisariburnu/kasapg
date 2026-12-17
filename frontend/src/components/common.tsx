@@ -1,13 +1,4 @@
-import {
-  ShieldAlert,
-  CircleAlert,
-  CheckCircle2,
-  LoaderCircle,
-  Search,
-  X,
-  ChevronDown,
-  Archive,
-} from "lucide-react";
+import { CircleAlert, CheckCircle2, LoaderCircle, Search, X, ChevronDown, Archive } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -106,38 +97,5 @@ export function Modal({
         {children}
       </DialogContent>
     </Dialog>
-  );
-}
-
-export function SuperuserConsent({
-  checked,
-  onChange,
-  disabled,
-  restore = false,
-}: {
-  checked: boolean;
-  onChange: (value: boolean) => void;
-  disabled: boolean;
-  restore?: boolean;
-}) {
-  return (
-    <div className="privilege-warning">
-      <div className="flex items-center gap-2 font-semibold">
-        <ShieldAlert />
-        Süper kullanıcı yetkisi
-      </div>
-      <p>Bu rol tüm veritabanlarında tam yetkilidir. Yalnızca güvendiğiniz yedekleri kullanın.</p>
-      <label>
-        <input
-          type="checkbox"
-          checked={checked}
-          disabled={disabled}
-          onChange={(e) => onChange(e.currentTarget.checked)}
-        />
-        {restore
-          ? "Bu aktarımı süper kullanıcıyla onaylıyorum."
-          : "Bu hedefi süper kullanıcıyla kaydetmeyi onaylıyorum."}
-      </label>
-    </div>
   );
 }

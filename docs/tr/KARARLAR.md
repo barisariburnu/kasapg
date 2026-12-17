@@ -38,6 +38,8 @@ Katalog, profiller ve geri yükleme diyaloglarında tutarlı klavye kullanımı 
 
 ## 009 · Hedef rolü ve bağlantı güvenliği
 
+2026-12-17 tarihli 013 numaralı karar bu kaydı kısmen günceller.
+
 Bazı hedeflerde yalnızca yönetici hesabı kullanılabilir. Süper kullanıcı yetkisini PostgreSQL üzerinden sorgularız. Profil kaydında ve her aktarımda ayrı açık onay isteriz. Onay profil deposunda tutulmaz. Prova sonucu rolü ve yetki düzeyini içerir. Aktarımdan önce ve SQL işlemi içinde tekrar doğrulama yapılır. Çakışma engelleri her rolde geçerlidir.
 
 TLS desteği test ve kayıt sırasında ayrı, kimlik bilgisi içermeyen PostgreSQL SSLRequest ile belirlenir. Bu işlem bir ek bağlantı gerektirir. TLS seçimi otomatik düşürülmez. Hata ayrıntıları bilinen kategorilerle sınırlanır. Çok kullanıcılı yetkilendirmeye geçilirse süper kullanıcı profillerinin kullanımı ayrıca kısıtlanmalıdır.
@@ -56,7 +58,15 @@ Tablo tanımı bir özel fonksiyona başvurduğunda tek başına yüklenemeyebil
 
 ## 012 · Fonksiyonları kısıtlarla birlikte taşıma
 
+2026-12-17 tarihli 013 numaralı karar bu kaydı kısmen günceller.
+
 Kısıtların çıkarılması hedefte veri bütünlüğünü zayıflatıyordu. Tek tablo ve tüm şema seçimleri artık aynı arşiv bağımlılıklarını izler. Hazırlıkta seçilen tanımların kullandığı fonksiyonlar ve şema seçiminde şemanın kendi fonksiyonları kurulur. Paket ikinci bir geçici veritabanında sınanır. Fonksiyon imzaları karşılaştırılır. Hedefte kod çalışabileceğinden operatör ayrı onay verir. Aynı adlı mevcut fonksiyonlar korunur. Metin içinde çözülen bağımlılıklar ve eklenti gereksinimleri otomatik aktarımın sınırıdır. Yeni bir dil veya yetki türü eklenmeden önce çalıştırma yetkileri yeniden incelenmelidir.
+
+## 013 · Tek plan onayı ve bağımlılıkların yeniden kullanımı
+
+2026-12-17 tarihinde 009 ve 012 kararlarının ayrı onay ve ad çakışması kuralları güncellendi. Profil kaydı rolü doğrular. Aktarımın tek onayı rolü, fonksiyonları ve hedefi kapsar. Aynı imzada PostgreSQL tarafından üretilen tanımlar sabit arama yolunda karşılaştırılır. Eşleşen fonksiyonlar ve açıklamaları uygulama listesinden çıkarılır. Tanım özetleri aktarım işlemi içinde yeniden denetlenir. Farklı tanımlar mevcut nesneyi değiştirmeden aktarımı durdurur.
+
+Dış yabancı anahtarlar prova sırasında hedefin benzersiz anahtarlarından hazırlanan boş tablolarla sınanır. Satır eşleşmeleri hedefte aynı işlem içinde denetlenir. Dış ilişkilerin çıkarılması ayrı bir seçimdir. Çok kullanıcılı yetkilendirmeye geçilirse onay kapsamı yeniden değerlendirilmelidir.
 
 ## Yeni karar eklemek
 

@@ -59,6 +59,7 @@ with tempfile.TemporaryDirectory() as tmp:
         db.execute("CREATE SCHEMA spatial")
         db.execute("CREATE FUNCTION spatial.valid_point(g geometry) RETURNS boolean LANGUAGE plpgsql "
                    "IMMUTABLE SET search_path = public AS $$ BEGIN RETURN ST_IsValid(g) AND ST_X(g) > 0; END $$")
+        db.execute("COMMENT ON FUNCTION spatial.valid_point(geometry) IS 'archive'")
         db.execute("CREATE TABLE spatial.site(id serial PRIMARY KEY, geom geometry(Point,4326), "
                    "CONSTRAINT positive CHECK (id>0), CONSTRAINT valid CHECK (spatial.valid_point(geom)))")
         db.execute("CREATE INDEX site_geom ON spatial.site USING gist(geom)")
@@ -77,6 +78,14 @@ with tempfile.TemporaryDirectory() as tmp:
         db.execute("CREATE SCHEMA restricted")
         db.execute("CREATE FUNCTION restricted.admin() RETURNS int LANGUAGE sql SECURITY DEFINER RETURN 1")
         db.execute("CREATE TABLE restricted.item(i int DEFAULT restricted.admin())")
+        db.execute("CREATE SCHEMA catalog")
+        db.execute("CREATE TABLE catalog.kind(id integer PRIMARY KEY)")
+        db.execute("INSERT INTO catalog.kind VALUES(1)")
+        db.execute("CREATE SCHEMA orders")
+        db.execute("CREATE TABLE orders.head(id integer PRIMARY KEY)")
+        db.execute("CREATE TABLE orders.line(id int REFERENCES orders.head, kind int REFERENCES catalog.kind)")
+        db.execute("INSERT INTO orders.head VALUES(1)")
+        db.execute("INSERT INTO orders.line VALUES(1,1)")
         db.execute("CREATE SCHEMA simple")
         db.execute("CREATE TABLE simple.metrics(id integer)")
     pg.run("pg_dump", ["-Fc", "--compress=zstd:5", "-f", dump], source)
@@ -94,13 +103,7 @@ with tempfile.TemporaryDirectory() as tmp:
         plan = pg.prepare(dump, cat, options, work, admin, target)
         assert len(plan["functions"]) == 1 and "valid_point" in plan["functions"][0]
         assert plan["rows"] == {copied: 0 if structure else 1}
-        try:
-            pg.apply(plan, work, target)
-        except Problem as exc:
-            assert "onay" in str(exc)
-        else:
-            raise AssertionError("Function approval bypassed")
-        pg.apply(plan, work, target, confirm_functions=True)
+        pg.apply(plan, work, target)
     with pg.connect(pg.profile(target)) as db:
         assert db.execute("SELECT ST_AsEWKT(geom) FROM spatial_copy.site_copy").fetchone()[0] == "SRID=4326;POINT(1 2)"
         assert db.execute("SELECT count(*) FROM pg_indexes WHERE schemaname='spatial_copy'").fetchone()[0] == 2
@@ -115,15 +118,44 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert exc.diag.constraint_name == "valid"
             else:
                 raise AssertionError("Lost CHECK validation")
+    with pg.connect(pg.profile(target)) as db:
+        db.execute("CREATE SCHEMA reuse")
+        db.execute("CREATE FUNCTION reuse.valid_point(g geometry) RETURNS boolean LANGUAGE plpgsql "
+                   "IMMUTABLE SET search_path = public AS $$ BEGIN RETURN ST_IsValid(g) AND ST_X(g) > 0; END $$")
+        db.execute("COMMENT ON FUNCTION reuse.valid_point(geometry) IS 'keep'")
+        oid = db.execute("SELECT 'reuse.valid_point(geometry)'::regprocedure::oid").fetchone()[0]
+    reuse = dict(params, schema="reuse")
+    plan = pg.prepare(dump, cat, reuse, work, admin, target)
+    assert not plan["functions"] and len(plan["reused_functions"]) == 1
+    pg.apply(plan, work, target)
+    with pg.connect(pg.profile(target)) as db:
+        assert db.execute("SELECT obj_description(%s,'pg_proc')", (oid,)).fetchone() == ("keep",)
+        assert db.execute("SELECT count(*) FROM reuse.site_copy").fetchone() == (1,)
+        db.execute("ALTER FUNCTION reuse.valid_point(geometry) STABLE")
     try:
-        pg.prepare(dump, cat, dict(params, table="another"), work, admin, target)
+        pg.prepare(dump, cat, dict(reuse, table="another"), work, admin, target)
     except Problem as exc:
-        assert "fonksiyon" in str(exc).lower() and "zaten" in str(exc)
+        assert "valid_point" in str(exc) and "farklı" in str(exc) and "ST_IsValid" not in str(exc)
     else:
-        raise AssertionError("Existing function collision ignored")
+        raise AssertionError("Different function attributes accepted")
+    with pg.connect(pg.profile(target)) as db:
+        db.execute("ALTER FUNCTION reuse.valid_point(geometry) IMMUTABLE")
+    plan = pg.prepare(dump, cat, dict(reuse, table="late_reuse"), work, admin, target)
+    with pg.connect(pg.profile(target)) as db:
+        db.execute("CREATE OR REPLACE FUNCTION reuse.valid_point(g geometry) RETURNS boolean LANGUAGE plpgsql "
+                   "IMMUTABLE SET search_path = public AS $$ BEGIN RETURN true; END $$")
+    try:
+        pg.apply(plan, work, target)
+    except Problem as exc:
+        assert "valid_point" in str(exc) and "değişti" in str(exc)
+    else:
+        raise AssertionError("Function changed after rehearsal")
+    with pg.connect(pg.profile(target)) as db:
+        assert db.execute("SELECT to_regclass('reuse.late_reuse')").fetchone() == (None,)
+    print("PASS: reuse with original comments, definition mismatch and change after rehearsal")
     plan = pg.prepare(dump, cat, dict(params, table_id="", table="", schema="all_spatial"), work, admin, target)
     assert len(plan["functions"]) == 2
-    pg.apply(plan, work, target, confirm_functions=True)
+    pg.apply(plan, work, target)
     with pg.connect(pg.profile(target)) as db:
         assert db.execute("INSERT INTO all_spatial.shared DEFAULT VALUES RETURNING id").fetchone() == (1,)
         assert db.execute("SELECT count(*) FROM all_spatial.site").fetchone() == (1,)
@@ -133,7 +165,7 @@ with tempfile.TemporaryDirectory() as tmp:
     with pg.connect(pg.profile(target)) as db:
         db.execute("CREATE FUNCTION old.valid_point(i integer) RETURNS boolean LANGUAGE sql RETURN false")
     try:
-        pg.apply(plan, work, target, confirm_functions=True)
+        pg.apply(plan, work, target)
     except Problem:
         pass
     else:
@@ -144,7 +176,7 @@ with tempfile.TemporaryDirectory() as tmp:
                       table_id=next(t["id"] for t in spatial["tables"] if t["name"] == "defaults")),
                       work, admin, target)
     assert plan["new_schemas"] == []
-    pg.apply(plan, work, target, confirm_functions=True)
+    pg.apply(plan, work, target)
     with pg.connect(pg.profile(target)) as db:
         assert db.execute("INSERT INTO old.copied_defaults DEFAULT VALUES RETURNING id").fetchone() == (1,)
     record = next(ns for ns in cat["schemas"] if ns["name"] == "records")
@@ -154,7 +186,7 @@ with tempfile.TemporaryDirectory() as tmp:
                        schema="entries", table="" if whole else "entry", structure=False)
         plan = pg.prepare(dump, cat, options, work, admin, destination)
         assert len(plan["functions"]) == 2
-        pg.apply(plan, work, destination, confirm_functions=True)
+        pg.apply(plan, work, destination)
         with pg.connect(pg.profile(destination)) as db:
             assert db.execute("SELECT entries.allowed(i) FROM entries.entry").fetchone() == (True,)
             assert db.execute("SELECT to_regprocedure('helpers.unused()')").fetchone() == (None,)
@@ -167,6 +199,42 @@ with tempfile.TemporaryDirectory() as tmp:
     else:
         raise AssertionError("Privileged function accepted")
     print("PASS: table and schema functions, CHECK enforcement, default, transitive dependencies, consent and collisions")
+    orders = next(ns for ns in cat["schemas"] if ns["name"] == "orders")
+    spec = dict(schema_id=orders["id"], table_id="", schema="copied_orders", table="", structure=False)
+    assert orders["external_foreign_keys"] == 1
+    try:
+        pg.prepare(dump, cat, spec, work, admin, target)
+    except Problem as exc:
+        assert "catalog.kind" in str(exc)
+    else:
+        raise AssertionError("Missing foreign table ignored")
+    isolated = dict(spec, schema="isolated", omit_external_keys=True)
+    plan = pg.prepare(dump, cat, isolated, work, admin, target)
+    assert plan["omitted"]["foreign_keys"] == 1
+    pg.apply(plan, work, target)
+    with pg.connect(pg.profile(target)) as db:
+        assert db.execute("SELECT count(*) FROM pg_constraint WHERE conrelid='isolated.line'::regclass "
+                          "AND contype='f'").fetchone() == (1,)
+        db.execute("CREATE SCHEMA catalog")
+        db.execute("CREATE TABLE catalog.kind(id int PRIMARY KEY)")
+    plan = pg.prepare(dump, cat, spec, work, admin, target)
+    try:
+        pg.apply(plan, work, target)
+    except Problem as exc:
+        assert "yabancı anahtar" in str(exc).lower()
+    else:
+        raise AssertionError("Unmatched foreign key rows committed")
+    with pg.connect(pg.profile(target)) as db:
+        assert db.execute("SELECT to_regnamespace('copied_orders')").fetchone() == (None,)
+        db.execute("INSERT INTO catalog.kind VALUES(1)")
+    plan = pg.prepare(dump, cat, spec, work, admin, target)
+    assert plan["references"] == ["catalog.kind"]
+    pg.apply(plan, work, target)
+    with pg.connect(pg.profile(target)) as db:
+        assert db.execute("SELECT count(*) FROM pg_constraint WHERE conrelid='copied_orders.line'::regclass "
+                          "AND contype='f' AND convalidated").fetchone() == (2,)
+        assert db.execute("SELECT count(*) FROM catalog.kind").fetchone() == (1,)
+    print("PASS: cross-schema foreign keys, explicit isolation, internal constraints retained")
     # The archive and even the selected schema contain geometry. Only the chosen
     # relation (including its defaults, indexes and constraints) should matter.
     no_gis = target_dsn(dict(saved, database="without_gis"))
@@ -249,15 +317,9 @@ with tempfile.TemporaryDirectory() as tmp:
                   schema="old", table="approved_copy", structure=False)
     plan = pg.prepare(dump, cat, params, work, admin, elevated_target)
     assert plan["superuser"]
+    pg.apply(plan, work, elevated_target)
     try:
         pg.apply(plan, work, elevated_target)
-    except Problem as exc:
-        assert "onay" in str(exc)
-    else:
-        raise AssertionError("Missing superuser consent")
-    pg.apply(plan, work, elevated_target, confirm_superuser=True)
-    try:
-        pg.apply(plan, work, elevated_target, confirm_superuser=True)
     except Problem as exc:
         assert "zaten var" in str(exc)
     else:
@@ -267,7 +329,7 @@ with tempfile.TemporaryDirectory() as tmp:
     with pg.connect(pg.profile(elevated_target)) as db:
         db.execute("ALTER ROLE pilot SUPERUSER")
         try:
-            pg.apply(plan, work, target, confirm_superuser=True)
+            pg.apply(plan, work, target)
         except Problem as exc:
             assert "yetkisi değişti" in str(exc)
         else:
@@ -275,4 +337,4 @@ with tempfile.TemporaryDirectory() as tmp:
         finally:
             db.execute("ALTER ROLE pilot NOSUPERUSER")
         assert db.execute("SELECT to_regclass('old.changed_role')").fetchone()[0] is None
-    print("PASS: privileged restore, explicit consent, collision and role change guards")
+    print("PASS: privileged restore, single approval, collision and role change guards")
