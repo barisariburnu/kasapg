@@ -114,14 +114,34 @@ with tempfile.TemporaryDirectory() as tmp:
         assert db.execute("SELECT to_regclass('subset.empty')").fetchone() == (None,)
         assert db.execute("SELECT id FROM subset.other ORDER BY id").fetchall() == [(81,), (82,)]
         assert db.execute("SELECT id FROM subset.road").fetchone() == (42,)
-    # A name conflict introduced after rehearsal must stop the whole batch.
-    plan = pg.prepare(dump, cat, dict(subset, schema="old"), work, admin, target)
+    # The ID mapping must survive a reversed request and even a cycle in the source schema.
+    swapped = dict(subset, schema="sample", table_ids=ids[::-1], table_names={ids[0]: "road", ids[1]: "other"})
+    plan = pg.prepare(dump, cat, swapped, work, admin, target)
+    assert plan["names"] == {"other": "road", "road": "other"}
+    assert plan["rows"] == {"road": 2, "other": 1}
+    pg.apply(plan, work, target)
     with pg.connect(pg.profile(target)) as db:
-        db.execute("CREATE TABLE old.other(n int)")
+        assert db.execute("SELECT id FROM sample.road ORDER BY id").fetchall() == [(81,), (82,)]
+        assert db.execute("SELECT id FROM sample.other").fetchall() == [(42,)]
+        check_plain(db, "sample")
+    for invalid in ({ids[0]: "x"}, {ids[0]: "x", ids[1]: "x"}, {ids[0]: "bad name", ids[1]: "y"},
+                    {ids[0]: "ç" * 32, ids[1]: "y"}, {ids[0]: "x", ids[1]: "pg_reserved"}):
+        try:
+            pg.prepare(dump, cat, dict(subset, table_names=invalid), work, admin, target)
+        except Problem:
+            pass
+        else:
+            raise AssertionError("Invalid destination names accepted")
+    print("PASS: table-specific names, ID ordering, cyclic rename and invalid mappings")
+    # A name conflict introduced after rehearsal must stop the whole batch.
+    plan = pg.prepare(dump, cat, dict(subset, schema="old", table_names={ids[0]: "renamed", ids[1]: "road"}),
+                      work, admin, target)
+    with pg.connect(pg.profile(target)) as db:
+        db.execute("CREATE TABLE old.renamed(n int)")
     try:
         pg.apply(plan, work, target)
     except Problem as exc:
-        assert "old.other" in str(exc) and "zaten var" in str(exc)
+        assert "old.renamed" in str(exc) and "zaten var" in str(exc)
     else:
         raise AssertionError("Batch collision accepted")
     with pg.connect(pg.profile(target)) as db:

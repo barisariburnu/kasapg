@@ -79,6 +79,7 @@ export type Plan = {
   schema: string;
   table?: string;
   expires: number;
+  names: Record<string, string>;
   rows: Record<string, number>;
 };
 export type HistoryEntry = { label: string; start: number; end: number; status: string };

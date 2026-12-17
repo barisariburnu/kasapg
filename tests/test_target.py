@@ -96,6 +96,20 @@ class TargetSafety(unittest.TestCase):
             with self.assertRaises(ValidationError):
                 app.Selection(**request, table_ids=["2", "3"], **extra)
 
+    def test_table_names_are_bound_to_the_exact_selection(self):
+        request = dict(backup="example", schema_id="1", schema="sample", profile="test")
+        names = {"3": "third", "2": "second"}
+        valid = app.Selection(**request, table_ids=["2", "3"], table_names=names)
+        self.assertEqual(valid.table_names, names)
+        for invalid in ({}, {"2": "one"}, {"2": "one", "4": "two"}, {"2": "same", "3": "same"},
+                        {"2": "", "3": "two"}, {"2": "a" * 64, "3": "two"}):
+            with self.subTest(names=invalid), self.assertRaises(ValidationError):
+                app.Selection(**request, table_ids=["2", "3"], table_names=invalid)
+        with self.assertRaises(ValidationError):
+            app.Selection(**request, table_names=names)
+        with self.assertRaises(ValidationError):
+            app.Selection(**request, table_ids=["2"], table_names={"2": "one"}, table="another")
+
     def test_approval_must_be_explicit_and_plan_scoped(self):
         result = dict(superuser=True, schema="example", table="demo")
         with patch.dict(app.plans, {"once": (None, result, None, 0, "target")}), \

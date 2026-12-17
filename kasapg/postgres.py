@@ -226,6 +226,15 @@ def table_columns(path, work, schema, tables):
     return result
 
 
+def validate_table_names(ids, mapping, single_name):
+    if single_name or not ids or set(mapping) != set(ids):
+        raise Problem("Seçilen her tablo için bir hedef adı belirtin.")
+    if len(set(mapping.values())) != len(mapping):
+        raise Problem("Hedef tablo adları birbirinden farklı olmalı.")
+    for name in mapping.values():
+        identifier(name)
+
+
 def prepare(path, cat, params, work, stage_dsn, target_dsn):
     schema = next((s for s in cat["schemas"] if s["id"] == params["schema_id"]), None)
     if not schema or not (cat["version"] or "").startswith("16."):
@@ -249,8 +258,12 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
         raise Problem("Seçimde satır verisi arşivlenmemiş bir tablo var. Veri içeren bir yedek seçin.")
     if len(selected) > 1 and params.get("table"):
         raise Problem("Hedef tablo adı yalnızca tek tablo seçildiğinde belirtilebilir.")
-    dest = identifier(params.get("table") or selected[0]["name"]) if len(selected) == 1 else None
-    names = {identifier(t["name"]): dest or t["name"] for t in selected}
+    mapping = params.get("table_names", {})
+    if "table_names" in params:
+        validate_table_names(params.get("table_ids"), mapping, params.get("table"))
+    names = {identifier(t["name"]): mapping.get(t["id"]) or identifier(params.get("table") or t["name"])
+             for t in selected}
+    dest = next(iter(names.values())) if len(selected) == 1 else None
     target, admin = profile(target_dsn), profile(stage_dsn)
     if (admin["host"], admin.get("port", "5432")) == (target["host"], target.get("port", "5432")):
         raise Problem("Hazırlık ve hedef farklı PostgreSQL sunucularında olmalı.")
@@ -271,8 +284,17 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
                 raise Problem(f"{name} tablosunun sütun türleri hazırlık ortamında desteklenmiyor.") from None
         # Only TABLE DATA IDs are restored. No source DDL or sequence state is executed.
         run("pg_restore", [*OPTIONS, "--exit-on-error", "--data-only", "--use-list", data, path], tmp)
-        scope = []
+        # Free source names before assigning final names, including swaps and longer cycles.
+        staged = {}
         for old, new in names.items():
+            current = old
+            if old != new:
+                current = "kasapg_tmp_" + secrets.token_hex(16)
+                c.execute(sql.SQL("ALTER TABLE {} RENAME TO {}").format(
+                    sql.Identifier(src, old), sql.Identifier(current)))
+            staged[current] = new
+        scope = []
+        for old, new in staged.items():
             if src != dst:
                 c.execute(sql.SQL("ALTER TABLE {} SET SCHEMA {}").format(sql.Identifier(src, old), sql.Identifier(dst)))
             if old != new:
@@ -303,7 +325,7 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
         except Problem:
             raise original from None
         raise Problem("Bu tablonun sütun türleri için hedef veritabanında PostGIS gerekiyor.") from None
-    return dict(rows=expected, existing=existing, schema=dst, table=dest, superuser=superuser,
+    return dict(rows=expected, names=names, existing=existing, schema=dst, table=dest, superuser=superuser,
                 user=target["user"], database=target["dbname"], host=target["host"], sha256=digest(script))
 
 

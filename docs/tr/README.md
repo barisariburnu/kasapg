@@ -47,7 +47,9 @@ Hedef düzenlerken boş parola mevcut değeri korur. Bağlantı adresi, kullanı
 
 Şemanın yanındaki kutu, satır verisi arşivlenmiş tüm tabloları seçer. Arama sırasında bu kutu yalnızca eşleşen tabloları etkiler. Görünmeyen seçimler korunur. Başka bir şemaya geçmek için **Temizle** düğmesini kullanın. Yedek değiştirdiğinizde seçim sıfırlanır.
 
-Tek tablo seçerseniz adını değiştirebilirsiniz. Birden fazla tablo seçtiğinizde adları korunur. Prova sonunda tablo başına satır sayısını ve toplamı kontrol edin. Tek onayla tüm seçim aynı işlemde hedef şemaya kopyalanır. Hedef şema yoksa oluşturulur. Mevcut bir tabloyla ad çakışması tüm aktarımı durdurur.
+Birden fazla tablo seçtiğinizde **Hedef tablo** sütununda her tabloya ayrı bir ad verebilirsiniz. Değiştirmediğiniz adlar korunur. **Adları sıfırla** tüm kaynak adlarını geri getirir. Boş, tekrarlanan veya 63 baytı aşan adları düzeltmeden prova başlatamazsınız.
+
+Prova sonunda her kaynak tablonun karşısındaki hedef adını ve satır sayısını kontrol edin. **Geri dön** ile adları düzenleyip yeniden prova yapabilirsiniz. Tek onayla tüm seçim aynı işlemde hedef şemaya kopyalanır. Hedef şema yoksa oluşturulur. Mevcut bir tabloyla ad çakışması tüm aktarımı durdurur.
 
 Yeni tablolar yalnızca sütun adlarını, veri tiplerini ve arşivde kayıtlı değerleri içerir. `serial` ve `identity` numaraları korunur. Sonraki eklemelerde otomatik numara üretilmez. Birincil ve yabancı anahtarlar, `UNIQUE`, `CHECK`, `NOT NULL`, varsayılanlar, sayaçlar, indeksler, tetikleyiciler, kurallar, görünümler ve fonksiyonlar taşınmaz. Kaynağın erişim yetkileri ve satır güvenliği ilkeleri de kopyalanmaz. Hedef şemanın erişim izinlerini kontrol edin.
 

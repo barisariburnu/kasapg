@@ -84,6 +84,12 @@ Dış yabancı anahtarlar prova sırasında hedefin benzersiz anahtarlarından h
 
 2026-12-17 tarihinde tek tek prova ve onay gerektiren aktarımlar için ortak seçim eklendi. Arayüz her zaman seçilen tablo kimliklerini gönderir. Sunucu hepsini aynı şemada doğrular. Çakışma veya doğrulama hatası tüm aktarımı durdurur. Tablolar kaynak adlarını korur ve aynı hedef şemaya tek işlemde yazılır. Farklı şemalara dağıtım veya ayrı ad eşlemeleri gerekirse onay özetinin ve çakışma denetiminin kapsamı yeniden değerlendirilmelidir.
 
+Tablo adlarıyla ilgili kural 2026-12-17 tarihinde 016 numaralı kararla güncellendi.
+
+## 016 · Her tabloya ayrı hedef adı
+
+2026-12-17 tarihinde aynı şema içindeki birden fazla tablo için hedef adlarının düzenlenmesi eklendi. Eşleme sıralamadan bağımsız olarak katalog kimliğine bağlıdır. Eksik, fazladan veya yinelenen eşlemeler reddedilir. Ad değiştiren tablolar önce hazırlık veritabanında geçici adlar alır. Bu ek adım iki tablonun adının karşılıklı değiştirilebilmesini sağlar. Onay ekranı provada doğrulanan kaynak ve hedef adlarıyla hedef başına satır sayısını gösterir. Birden fazla hedef şema desteği eklenirse benzersizlik denetimi şemayı da dikkate almalıdır.
+
 ## Yeni karar eklemek
 
 Sonraki numarayı, problemi, kararı, bedelini ve yeniden değerlendirme koşulunu ekle. Bir karar değiştiğinde önceki kaydı tarih ve yeni kayıt bağlantısıyla işaretle.

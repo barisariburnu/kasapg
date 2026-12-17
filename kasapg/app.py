@@ -375,6 +375,7 @@ class Selection(BaseModel):
     schema_id: str
     table_id: str = ""
     table_ids: list[str] = Field(default_factory=list, min_length=1)
+    table_names: dict[str, str] = Field(default_factory=dict, min_length=1)
     target_schema: str = Field(alias="schema", max_length=63)
     table: str = Field(default="", max_length=63)
     profile: str
@@ -387,6 +388,11 @@ class Selection(BaseModel):
                 raise ValueError("Tablo seçimi belirsiz.")
             if len(set(self.table_ids)) != len(self.table_ids) or (len(self.table_ids) > 1 and self.table):
                 raise ValueError("Tablo seçimi veya hedef adı geçersiz.")
+        if self.table_names:
+            try:
+                postgres.validate_table_names(self.table_ids, self.table_names, self.table)
+            except Problem as exc:
+                raise ValueError(str(exc)) from None
         return self
 
 

@@ -39,7 +39,7 @@ Operatör Yedek kaynakları ekranında bir klasör tanımlar. Aynı satırdaki V
 
 1. **Yedekler.** En yeni yedekler üstte listelenir. Operatör tarih aralığı, kaynak veritabanı, biçim ve durumla filtreler. “Yeniden tara” işlemi arka planda çalışır. Dosyaya erişilemiyorsa nedeni aynı satırda görünür.
 2. **Yedek içeriği.** Şema ağacında tabloları ara ve aynı şemadan bir veya daha fazla tablo seç. Hangi tabloların satır verisi içerdiğini göster.
-3. **Hedef seçimi.** Operatör yetkili bağlantı profilini, mevcut veritabanını, mevcut veya yeni şemayı seçer. Tek tablo seçtiyse hedef tablo adını düzenleyebilir. Birden fazla tabloda yalnızca hedef şema adı değişir. Arayüz kaynak ve hedefi yan yana gösterir.
+3. **Hedef seçimi.** Operatör yetkili bağlantı profilini, mevcut veritabanını, mevcut veya yeni şemayı seçer. Seçilen her tabloya ayrı bir hedef adı verebilir. Tüm tablolar aynı hedef şemaya yazılır. Arayüz kaynak ve hedefi yan yana gösterir.
 4. **Ön kontrol ve prova.** Hedefe yazmadan satır sayılarını ve gereken sütun tiplerini doğrula.
 5. **Onay ve izleme.** Operatör sunucu, veritabanı, tam nesne adları, veri kapsamı ve uyarıları görür. Onaydan sonra işi takip eder, uygun aşamada iptal edebilir ve tarayıcı kapansa da geçmişten sonucu açabilir.
 6. **İş raporu.** Kim, hangi yedekten, nereye, ne zaman aktarım yaptı? Kaç satır aktarıldı? Hangi nesneler doğrulandı? Hata olursa hangi aşamada durdu ve hedef değişti mi? Rapor bu soruları yanıtlar.
@@ -146,7 +146,7 @@ Tahmin, tam zamanlı bir geliştirici ve gerektiğinde PostgreSQL yöneticisi de
 | 5 · Pilot ve teslim | 4–6 | Hata kurtarma, kaynak limitleri, denetim, kurulum kılavuzu ve kullanıcı kabul testleri tamamlanır. Yetkili test ortamında temsili büyük yedekle prova yapılır. |
 | **Toplam** | **26–40** | **Yaklaşık 5–8 geliştirme haftası.** Altyapı beklemeleri ve sonraki sürüm adayları hariçtir. |
 
-**İlk karar noktası** — Temsili geometri tablosunu, aynı şemada ikinci kopyayı ve başka bir şemaya tablo adlarını koruyarak çoklu aktarımı doğrula.
+**İlk karar noktası** — Temsili geometri tablosunu, aynı şemada ikinci kopyayı ve başka bir şemaya özgün ve değiştirilmiş adlarla çoklu aktarımı doğrula.
 
 ## 9. Kullanıcı kabul testleri
 
