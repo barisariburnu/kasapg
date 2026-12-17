@@ -29,7 +29,7 @@ For an agent-assisted installation, open the cloned repository in your agent and
 3. Open **Yedekler**, choose an archive and select the table under **İçerik**. Choose **Geri yüklemeyi planla** and check the target names. Existing objects cannot be overwritten.
 4. **Prova başlat** runs a rehearsal in disposable staging databases. Check the destination, row counts and any omissions. **Onayla ve hedefe yükle** writes to the target. Approval expires in 15 minutes and is single use.
 
-For a whole schema, choose a new schema name. For structure only, select **Yalnızca yapı**. An independent table copy omits triggers and foreign keys only with explicit consent. See [PostGIS and dependency limits](docs/troubleshooting.md).
+For a whole schema, choose a new schema name. For structure only, select **Yalnızca yapı**. An independent table copy requires explicit consent to omit triggers and foreign keys. A separate opt-in allows omitting CHECK constraints that depend on custom functions. See [PostGIS and dependency limits](docs/troubleshooting.md).
 
 ## Operations
 

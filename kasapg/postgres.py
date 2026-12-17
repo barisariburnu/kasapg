@@ -44,19 +44,32 @@ def run(tool, args, db=None):
     return result.stdout.decode("utf-8", "replace")
 
 
+def toc_graph(toc):
+    entries, deps = {}, defaultdict(set)
+    last = None
+    for line in toc.splitlines():
+        match = LINE.match(line)
+        if match:
+            last = match[1]
+            if last in entries:
+                raise Problem("Yinelenen katalog kimliği.")
+            entries[last] = match[2]
+        elif last and line.startswith(";") and "depends on:" in line:
+            deps[last].update(line.split("depends on:", 1)[1].split())
+    return entries, deps
+
+
 def inspect(path):
-    toc = run("pg_restore", ["--list", path])
+    toc = run("pg_restore", ["--list", "--verbose", path])
     if not re.search(r"^;\s+Format: CUSTOM\s*$", toc, re.M):
         raise Problem("Yalnızca PostgreSQL CUSTOM arşivleri destekleniyor.")
     fields = dict(re.findall(r"^; +([^:\n]+): (.*)$", toc, re.M))
     schemas, tables, data, extensions = {}, {}, {}, []
     unsupported = []
     links = defaultdict(lambda: {"foreign_keys": 0, "triggers": 0})
-    for line in toc.splitlines():
-        m = LINE.match(line)
-        if not m:
-            continue
-        key, text = m.groups()
+    graph, deps = toc_graph(toc)
+    functions = {key for key, text in graph.items() if text.startswith("FUNCTION ")}
+    for key, text in graph.items():
         parts = text.split()
         if text.startswith("SCHEMA - "):
             if len(parts) == 4:
@@ -85,7 +98,8 @@ def inspect(path):
             group[pair] = key
             schemas.setdefault(pair[0], "schema-" + pair[0])
     entries = [dict(id=ident, name=s, tables=[
-        dict(id=tid, name=t, data_id=data.get((s, t)), links=links.get((s, t)))
+        dict(id=tid, name=t, data_id=data.get((s, t)), links=links.get((s, t)),
+             function_dependencies=len(deps[tid] & functions))
         for (ns, t), tid in tables.items() if ns == s]) for s, ident in sorted(schemas.items())]
     return dict(database=fields.get("dbname"), version=fields.get("Dumped from database version"),
                 dump_version=fields.get("Dumped by pg_dump version"), compression=fields.get("Compression"),
@@ -191,24 +205,21 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def table_definition(path, work, schema, table, standalone):
+def table_definition(path, work, schema, table, standalone, omit_function_checks):
     """Keep archive order. Follow ownership edges, never all reverse dependencies."""
     ident = table["id"]
     name = identifier(table["name"])
-    entries, deps = {}, defaultdict(set)
-    last = None
-    for line in run("pg_restore", ["--list", "--verbose", path]).splitlines():
-        match = LINE.match(line)
-        if match:
-            last = match[1]
-            if last in entries:
-                raise Problem("Yinelenen katalog kimliği.")
-            entries[last] = match[2]
-        elif last and line.startswith(";") and "depends on:" in line:
-            deps[last].update(line.split("depends on:", 1)[1].split())
+    entries, deps = toc_graph(run("pg_restore", ["--list", "--verbose", path]))
     if not entries.get(ident, "").startswith(f"TABLE {schema} {name} "):
         raise Problem("Tablo tanımı katalogla eşleşmiyor.")
-    selected = {ident}
+    functions = {key for key in deps[ident] if entries.get(key, "").startswith("FUNCTION ")}
+    if len(functions) != table["function_dependencies"]:
+        raise Problem("Fonksiyon bağımlılıkları değişti. Kataloğu yeniden açın.")
+    if functions and not omit_function_checks:
+        raise Problem("Özel fonksiyonlara bağlı CHECK kısıtlarını dışlamak için açık onay gerekiyor.")
+    if any(not entries[key].startswith(f"FUNCTION {schema} ") for key in functions):
+        raise Problem("Başka şemadaki fonksiyona bağlı tablolar için bağımlılık incelemesi gerekiyor.")
+    selected = {ident, *functions}
     sequences = set()
     omitted = {"foreign_keys": 0, "triggers": 0}
     for key, text in entries.items():
@@ -239,6 +250,42 @@ def table_definition(path, work, schema, table, standalone):
     return manifest, omitted
 
 
+def detach_function_checks(conn, schema, table):
+    """Only in a disposable, still empty staging DB. Never edit archived SQL."""
+    # A function dependency might be a generated column or a default. Only
+    # validated CHECK dependencies can be detached, before loading any rows.
+    rows = conn.execute("""
+        SELECT p.oid, p.proname, con.conname
+        FROM pg_catalog.pg_proc p
+        JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+        LEFT JOIN pg_catalog.pg_depend dep ON dep.refclassid='pg_proc'::regclass
+            AND dep.refobjid=p.oid AND dep.classid='pg_constraint'::regclass
+        LEFT JOIN pg_catalog.pg_constraint con ON con.oid=dep.objid AND con.contype='c'
+            AND con.conrelid=(SELECT oid FROM pg_catalog.pg_class
+                               WHERE relnamespace=n.oid AND relname=%s)
+        WHERE n.nspname=%s AND NOT EXISTS (
+            SELECT 1 FROM pg_catalog.pg_depend ext WHERE ext.classid='pg_proc'::regclass
+            AND ext.objid=p.oid AND ext.deptype='e')
+    """, (table["name"], schema)).fetchall()
+    functions = {oid: name for oid, name, _ in rows}
+    checks = {check for _, _, check in rows if check is not None}
+    linked = {oid for oid, _, check in rows if check is not None}
+    if (not checks or len(functions) != table["function_dependencies"]
+            or linked != functions.keys() or len(set(functions.values())) != len(functions)):
+        raise Problem("Özel fonksiyon bağımlılığı yalnızca CHECK kısıtlarıyla sınırlı değil. Aktarım durduruldu.")
+    try:
+        with conn.transaction():
+            for name in sorted(checks):
+                conn.execute(sql.SQL("ALTER TABLE {} DROP CONSTRAINT {} RESTRICT").format(
+                    sql.Identifier(schema, table["name"]), sql.Identifier(name)))
+            for name in functions.values():
+                # RESTRICT also catches a routine shared by a CHECK and a default.
+                conn.execute(sql.SQL("DROP FUNCTION {} RESTRICT").format(sql.Identifier(schema, name)))
+    except psycopg.Error:
+        raise Problem("CHECK dışında fonksiyon bağımlılığı veya belirsiz fonksiyon adı var. Aktarım durduruldu.") from None
+    return len(checks)
+
+
 def prepare(path, cat, params, work, stage_dsn, target_dsn):
     schema = next((s for s in cat["schemas"] if s["id"] == params["schema_id"]), None)
     if not schema or not (cat["version"] or "").startswith("16."):
@@ -261,10 +308,11 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
     package = work / "approved.dump"
     omitted = None
     if table:
-        definition, omitted = table_definition(path, work, src, table, params.get("standalone") is True)
+        definition, omitted = table_definition(path, work, src, table, params.get("standalone") is True,
+                                               params.get("omit_function_checks") is True)
         schema_filter = ["--use-list", definition]
     else:
-        if params.get("standalone"):
+        if params.get("standalone") or params.get("omit_function_checks"):
             raise Problem("Bağımsız kopya yalnızca tek tablo için kullanılabilir.")
         schema_filter = ["--schema", src]
     ids = [t["data_id"] for t in selected]
@@ -278,6 +326,8 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
             if src != "public":
                 c.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(src)))
             run("pg_restore", [*args, *schema_filter, *([] if table else ["--strict-names"]), "--section=pre-data", path], tmp)
+            if table and table["function_dependencies"]:
+                omitted["function_checks"] = detach_function_checks(c, src, table)
             bad = c.execute("""
                 SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid
                 WHERE n.nspname=%s AND (c.relispartition OR c.relkind IN ('p','m','f') OR c.relrowsecurity)

@@ -27,6 +27,9 @@ export function Restore({
   const [structure, setStructure] = useState(Boolean(table && !table.data_id));
   const [standalone, setStandalone] = useState(false);
   const links = table?.links;
+  const [omitChecks, setOmitChecks] = useState(false);
+  const hasFunctions = Boolean(table?.function_dependencies);
+  const needsConsent = (!!links && !standalone) || (hasFunctions && !omitChecks);
   const [adding, add] = useState(false);
   const [schemas, setSchemas] = useState<string[]>([]);
   const [confirmed, confirmRole] = useState(false);
@@ -37,7 +40,7 @@ export function Restore({
   const source = item.source_name + " / " + schema.name + (table ? "." + table.name : " · Tüm şema");
   async function prepare(e: FormEvent) {
     e.preventDefault();
-    if (busy || !profile || (links && !standalone)) return;
+    if (busy || !profile || needsConsent) return;
     confirmRole(false);
     setBusy("Prova sürüyor…");
     setError("");
@@ -52,6 +55,7 @@ export function Restore({
           profile,
           structure,
           standalone,
+          omit_function_checks: omitChecks,
         }),
       );
     } catch (e) {
@@ -109,6 +113,12 @@ export function Restore({
                     <dd>
                       {plan.omitted.triggers} tetikleyici · {plan.omitted.foreign_keys} yabancı anahtar
                     </dd>
+                  </>
+                )}
+                {!!plan.omitted?.function_checks && (
+                  <>
+                    <dt>Dışlanan doğrulamalar</dt>
+                    <dd>{plan.omitted.function_checks} özel fonksiyona bağlı CHECK kısıtı</dd>
                   </>
                 )}
                 <dt>İçerik</dt>
@@ -204,6 +214,24 @@ export function Restore({
                 Yalnızca yapı
                 <Switch checked={structure} onCheckedChange={setStructure} />
               </label>
+              {hasFunctions && (
+                <div className="privilege-warning">
+                  <strong>Özel fonksiyon bağımlılığı</strong>
+                  <p>
+                    Bu tablo özel bir fonksiyona bağlı. Kopyada bu fonksiyonu kullanan CHECK kuralları yeni
+                    veya değiştirilen satırları denetlemez. Diğer CHECK kuralları korunur.
+                  </p>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={omitChecks}
+                      disabled={!!busy}
+                      onChange={(e) => setOmitChecks(e.currentTarget.checked)}
+                    />
+                    Yalnızca özel fonksiyonlara bağlı CHECK kısıtlarının kopyadan çıkarılmasını onaylıyorum.
+                  </label>
+                </div>
+              )}
               {links && (
                 <div className="privilege-warning">
                   <strong>Bağımsız tablo kopyası</strong>
@@ -231,7 +259,7 @@ export function Restore({
               <Button disabled={!!busy} variant="outline" onClick={close}>
                 Vazgeç
               </Button>
-              <Button type="submit" disabled={!!busy || !profile || (!!links && !standalone)}>
+              <Button type="submit" disabled={!!busy || !profile || needsConsent}>
                 {busy ? <Spinner /> : error ? <RotateCcw /> : <Play />}
                 {busy || "Prova başlat"}
               </Button>

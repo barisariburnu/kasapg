@@ -20,6 +20,8 @@ The table path selects catalog IDs for the table and associated definitions. It 
 
 When **Bağımsız tablo kopyası** appears, the selected table has triggers or foreign keys. Opt in only if you want a separate recovery copy without those objects. Check the omission counts before approving. For complete application behavior, stop and plan a dependency-aware recovery with a database administrator. Structure-only mode still requires compatible column types.
 
+**Özel fonksiyon bağımlılığı** indicates a direct dependency on a custom function. For a standalone copy you can separately consent to omit CHECK constraints using same-schema functions. Review the count under **Dışlanan doğrulamalar**. The destination will not enforce these rules on inserts or updates. The function stays out of the package. If those checks are essential, stop here. A dependency on a function in another schema or a function needed by a default or generated column requires manual review.
+
 If a rehearsal fails, record the phase and version. Never post the archive, real object names, raw SQL or database logs. Reproduce the problem with synthetic tables. If the target already contains the object, choose a new name.
 
 ## Setup and connections

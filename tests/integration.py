@@ -56,12 +56,58 @@ with tempfile.TemporaryDirectory() as tmp:
         db.execute("INSERT INTO linked.parent VALUES (1)")
         db.execute("INSERT INTO linked.child(parent_id) VALUES (1)")
         db.execute("CREATE VIEW linked.unrelated AS SELECT * FROM sample.road")
+        db.execute("CREATE SCHEMA spatial")
+        db.execute("CREATE FUNCTION spatial.valid_point(g geometry) RETURNS boolean LANGUAGE plpgsql "
+                   "IMMUTABLE SET search_path = public AS $$ BEGIN RETURN ST_IsValid(g); END $$")
+        db.execute("CREATE TABLE spatial.site(id serial PRIMARY KEY, geom geometry(Point,4326), "
+                   "CONSTRAINT positive CHECK (id>0), CONSTRAINT valid CHECK (spatial.valid_point(geom)))")
+        db.execute("CREATE INDEX site_geom ON spatial.site USING gist(geom)")
+        db.execute("INSERT INTO spatial.site(geom) VALUES (ST_SetSRID(ST_Point(1,2),4326))")
+        db.execute("CREATE FUNCTION spatial.new_id() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$")
+        db.execute("CREATE TABLE spatial.defaults(id int DEFAULT spatial.new_id())")
+        db.execute("CREATE TABLE spatial.shared(id int DEFAULT spatial.new_id(), CHECK(id >= spatial.new_id()))")
         db.execute("CREATE SCHEMA simple")
         db.execute("CREATE TABLE simple.metrics(id integer)")
     pg.run("pg_dump", ["-Fc", "--compress=zstd:5", "-f", dump], source)
     cat = pg.inspect(dump)
     s = next(s for s in cat["schemas"] if s["name"] == "sample")
     t = next(t for t in s["tables"] if t["name"] == "road")
+    spatial = next(ns for ns in cat["schemas"] if ns["name"] == "spatial")
+    site = next(obj for obj in spatial["tables"] if obj["name"] == "site")
+    params = dict(schema_id=spatial["id"], table_id=site["id"], schema="spatial_copy",
+                  table="site_copy", structure=False)
+    try:
+        pg.prepare(dump, cat, params, work, admin, target)
+    except Problem as exc:
+        assert "CHECK" in str(exc) and "onay" in str(exc)
+    else:
+        raise AssertionError("Missing check omission consent")
+    assert site["function_dependencies"] == 1
+    assert not site["links"]
+    for structure in (False, True):
+        copied = "site_empty" if structure else "site_copy"
+        options = dict(params, table=copied, schema="spatial_empty" if structure else "spatial_copy",
+                       structure=structure, omit_function_checks=True)
+        plan = pg.prepare(dump, cat, options, work, admin, target)
+        assert plan["omitted"]["function_checks"] == 1
+        assert plan["rows"] == {copied: 0 if structure else 1}
+        pg.apply(plan, work, target)
+    with pg.connect(pg.profile(target)) as db:
+        assert db.execute("SELECT ST_AsEWKT(geom) FROM spatial_copy.site_copy").fetchone()[0] == "SRID=4326;POINT(1 2)"
+        assert db.execute("SELECT count(*) FROM pg_indexes WHERE schemaname='spatial_copy'").fetchone()[0] == 2
+        assert db.execute("SELECT conname FROM pg_constraint WHERE conrelid='spatial_copy.site_copy'::regclass "
+                          "AND contype='c'").fetchall() == [("positive",)]
+        assert not db.execute("SELECT 1 FROM pg_proc WHERE proname='valid_point'").fetchone()
+    for name in ("defaults", "shared"):
+        defaults = next(obj for obj in spatial["tables"] if obj["name"] == name)
+        try:
+            pg.prepare(dump, cat, dict(params, table_id=defaults["id"], table="other_copy",
+                       omit_function_checks=True), work, admin, target)
+        except Problem as exc:
+            assert "CHECK" in str(exc)
+        else:
+            raise AssertionError("Function-backed default bypassed")
+    print("PASS: custom spatial check consent, retained independent checks, geometry, indexes and defaults guard")
     # The archive and even the selected schema contain geometry. Only the chosen
     # relation (including its defaults, indexes and constraints) should matter.
     no_gis = target_dsn(dict(saved, database="without_gis"))

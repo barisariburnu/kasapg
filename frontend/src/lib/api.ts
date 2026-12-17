@@ -51,7 +51,13 @@ export type State = {
   error: string;
 };
 type TableLinks = { foreign_keys: number; triggers: number };
-export type Relation = { id: string; name: string; data_id?: string; links?: TableLinks | null };
+export type Relation = {
+  id: string;
+  name: string;
+  data_id?: string;
+  function_dependencies: number;
+  links?: TableLinks | null;
+};
 export type Schema = { id: string; name: string; tables: Relation[] };
 export type Selection = { item: Backup; schema: Schema; table?: Relation };
 export type Catalog = {
@@ -68,7 +74,7 @@ export type Catalog = {
   ambiguous: number;
 };
 export type Plan = {
-  omitted?: TableLinks | null;
+  omitted?: (TableLinks & { function_checks?: number }) | null;
   superuser: boolean;
   user: string;
   token: string;

@@ -34,7 +34,7 @@
 | `POST /api/profiles/test` | Hedef için `schemas`, `tls_supported` ve `superuser` veya depolama alanındaki gruplar |
 | `POST /api/profiles/{id}/delete` | İlişkisiz kaydı siler. Yedeklere ve hedef nesnelere dokunmaz. |
 | `GET /api/catalog/{id}`, `POST /api/catalog/{id}` | Bellekteki içerik veya okuma işi |
-| `POST /api/plans` | Kimliklerle prova. Tablodaki tetikleyici ve yabancı anahtarların dışlanması için açık `standalone` onayı gerekir. Plan `omitted` alanında adetleri döndürür. |
+| `POST /api/plans` | Kimliklerle prova. Tablodaki tetikleyici ve yabancı anahtarların dışlanması için açık `standalone` onayı gerekir. Tek tabloda `function_dependencies` varsa özel fonksiyona bağlı CHECK kısıtlarının dışlanması ayrı `omit_function_checks` onayı gerektirir. Plan `omitted` alanında adetleri, varsa `function_checks` sayısını döndürür. |
 | `POST /api/plans/{token}/approve` | Tek kullanımlık aktarım onayı. Süper kullanıcı için `confirm_superuser` alanı mantıksal `true` olmalı. |
 | `GET /api/jobs/{id}`, `GET /api/history` | Anlık iş durumu veya son 100 özet |
 

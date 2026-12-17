@@ -384,6 +384,7 @@ class Selection(BaseModel):
     profile: str
     structure: bool = False
     standalone: StrictBool = False
+    omit_function_checks: StrictBool = False
 
 
 @app.post("/api/plans", dependencies=protected)

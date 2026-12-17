@@ -48,6 +48,10 @@ Tek tablo yüklemesi için arşivdeki sayısal nesne kimliklerinden sıralı tan
 
 PostGIS arşivde yer alsa bile hedefte eksikse önce seçilen paket eklentisiz denenir. Hata sonrasında temiz ve PostGIS etkin bir prova ortamında başarı sağlanırsa eksik eklenti bildirimi gösterilir. İki prova da başarısız olursa ilk hata korunur. Ek maliyet başarısız paketlerde ikinci bir geçici veritabanıdır.
 
+## 011 · Özel fonksiyona bağlı CHECK kısıtları
+
+Tablo tanımı bir özel fonksiyona başvurduğunda tek başına yüklenemeyebilir. Ayrı onayla, yalnızca aynı şemadaki doğrudan fonksiyon bağımlılıkları geçici veritabanında tanımlanır. Veri yüklenmeden önce PostgreSQL kataloğundan doğrulanan ilgili CHECK kısıtları ve fonksiyonlar `RESTRICT` ile kaldırılır. Başka bir bağımlılık varsa prova durur. Kopyada bu denetimler uygulanmaz. Tam doğrulama gerektiğinde fonksiyonun bağımlılıkları ve hedefte çalıştırılma yetkileri ayrıca incelenmelidir.
+
 ## Yeni karar eklemek
 
 Sonraki numarayı, problemi, kararı, bedelini ve yeniden değerlendirme koşulunu ekle. Bir karar değiştiğinde önceki kaydı tarih ve yeni kayıt bağlantısıyla işaretle.

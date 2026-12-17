@@ -47,6 +47,8 @@ Hedef düzenlerken boş parola mevcut değeri korur. Bağlantı adresi, kullanı
 
 Tek tablo seçiminde yalnızca ilgili tanımlar, tablo verisi, desteklenen kısıtlar, indeksler ve bağlı sayaçlar hazırlanır. Eşleşen yabancı anahtarlar veya tetikleyiciler varsa **Bağımsız tablo kopyası** bölümünde adetlerini kontrol edin. Bunların aktarılmamasını kabul ediyorsanız kutuyu işaretleyip prova başlatın. Kopyada uygulama mantığı ve ilişkisel denetimler eksik olabilir. Eksiksiz davranış gerekiyorsa bu seçeneği kullanmayın. Onay ekranında kapsamı tekrar kontrol edin.
 
+**Özel fonksiyon bağımlılığı** uyarısı çıkarsa yalnızca bağımsız bir kopya yeterliyse onay verin. Aynı şemadaki özel fonksiyona bağlı `CHECK` kısıtları kopyaya alınmaz. Hedefte bu kurallar yeni veya güncellenen satırları denetlemez. Diğer `CHECK` kısıtları korunur. Prova sonucunda **Dışlanan doğrulamalar** sayısını kontrol edin. Bu kontroller gerekiyorsa aktarımı onaylamayın. Fonksiyon varsayılan değer veya hesaplanmış sütun için de gerekiyorsa işlem durur.
+
 Hedefte PostGIS yoksa seçilen paket önce PostGIS olmadan sınanır. Aynı paket yalnızca PostGIS ile başarılı oluyorsa hedef yöneticisi ilgili veritabanında eklentiyi hazırlamalıdır. KasaPG hedefte eklenti kurmaz. [Sorun giderme](../troubleshooting.md) adımlarını inceleyin.
 
 ## Hedef yetkisi ve TLS
