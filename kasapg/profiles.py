@@ -3,6 +3,8 @@ import json
 import os
 import re
 import secrets
+import socket
+import struct
 import tempfile
 from pathlib import Path, PurePosixPath
 
@@ -136,18 +138,42 @@ def target_dsn(row):
     return make_conninfo(dbname=row["database"], **params)
 
 
+def tls_supported(row):
+    # PostgreSQL SSLRequest contains only a length and a protocol code.
+    try:
+        with socket.create_connection((row["host"], row["port"]), timeout=5) as sock:
+            sock.sendall(struct.pack("!II", 8, 80877103))
+            reply = sock.recv(1)
+    except socket.gaierror:
+        raise Problem("Sunucu adı çözümlenemedi. DNS ayarlarını kontrol edin.") from None
+    except ConnectionRefusedError:
+        raise Problem("Bağlantı reddedildi. PostgreSQL hizmetini ve portu kontrol edin.") from None
+    except TimeoutError:
+        raise Problem("TLS denetimi zaman aşımına uğradı. Ağ ve güvenlik duvarını kontrol edin.") from None
+    except OSError:
+        raise Problem("Hedefe erişilemedi. Sunucu adresini, portu ve ağı kontrol edin.") from None
+    if reply not in (b"S", b"N"):
+        raise Problem("Bu porttan geçerli PostgreSQL TLS yanıtı alınamadı.")
+    return reply == b"S"
+
+
 def check_target(row):
+    supported = tls_supported(row)
+    if not supported and row["sslmode"] != "disable":
+        raise Problem("Sunucu TLS desteklemiyor. Parola gönderilmedi. Sunucuda TLS etkinleştirin "
+                      "veya yalnızca izole bir ağda Kapalı seçeneğini kullanın.")
     db = postgres.profile(target_dsn(row))
-    with postgres.connect(db) as conn:
-        if conn.info.server_version // 10000 != 16:
-            raise Problem("Hedef PostgreSQL 16 olmalı.")
-        if conn.execute("SELECT rolsuper FROM pg_roles WHERE rolname=current_user").fetchone()[0]:
-            raise Problem("Süper kullanıcı hedef profili olarak kullanılamaz.")
-        return [r[0] for r in conn.execute("""
-            SELECT nspname FROM pg_namespace
-            WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'
-              AND has_schema_privilege(oid,'CREATE') ORDER BY nspname
-        """)]
+    try:
+        with postgres.target_connection(db) as conn:
+            superuser = postgres.target_role(conn)
+            schemas = [r[0] for r in conn.execute("""
+                SELECT nspname FROM pg_catalog.pg_namespace
+                WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'
+                  AND has_schema_privilege(oid,'CREATE') ORDER BY nspname
+            """)]
+            return dict(schemas=schemas, superuser=superuser, tls_supported=supported)
+    except psycopg.Error:
+        raise Problem("Bağlantı kuruldu ancak hedef rolü ve şema yetkileri okunamadı.") from None
 
 
 class Store:

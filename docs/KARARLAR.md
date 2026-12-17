@@ -36,6 +36,12 @@ Klasörü eklemek taramayı başlatır. Veritabanına görünen ad veya varsayı
 
 Katalog, profiller ve geri yükleme diyaloglarında tutarlı klavye kullanımı ve ortak bileşenler için React, TypeScript, shadcn ve Radix seçildi. Tailwind ve Vite yalnızca derleme sırasında çalışır. FastAPI aynı kökten statik dosyaları ve API’yi sunar. Ek bir Node.js servisi veya harici yazı tipi isteği gerekmez. Bu seçim bir npm kilit dosyası ve tarayıcı testi yükü getirir. Arayüz ayrı bir kökenden sunulacaksa oturum ve içerik güvenlik politikasını yeniden değerlendirin.
 
+## 009 · Hedef rolü ve bağlantı güvenliği
+
+Bazı hedeflerde yalnızca yönetici hesabı kullanılabilir. Süper kullanıcı yetkisini PostgreSQL üzerinden sorgularız. Profil kaydında ve her aktarımda ayrı açık onay isteriz. Onay profil deposunda tutulmaz. Prova sonucu rolü ve yetki düzeyini içerir. Aktarımdan önce ve SQL işlemi içinde tekrar doğrulama yapılır. Çakışma engelleri her rolde geçerlidir.
+
+TLS desteği test ve kayıt sırasında ayrı, kimlik bilgisi içermeyen PostgreSQL SSLRequest ile belirlenir. Bu işlem bir ek bağlantı gerektirir. TLS seçimi otomatik düşürülmez. Hata ayrıntıları bilinen kategorilerle sınırlanır. Çok kullanıcılı yetkilendirmeye geçilirse süper kullanıcı profillerinin kullanımı ayrıca kısıtlanmalıdır.
+
 ## Yeni karar eklemek
 
 Sonraki numarayı, problemi, kararı, bedelini ve yeniden değerlendirme koşulunu ekle. Bir karar değiştiğinde önceki kaydı tarih ve yeni kayıt bağlantısıyla işaretle.

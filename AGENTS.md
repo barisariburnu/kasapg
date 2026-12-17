@@ -17,6 +17,7 @@ KasaPG, Databasus PostgreSQL yedeklerini kataloglayan ve operatörün seçtiği 
 - Databasus anahtarı yalnızca çalışma zamanında dosyadan okunur. Bir AES-GCM doğrulama hatasında tüm çıktıyı reddet ve temizle. Salt, IV ve anahtar API yanıtına giremez.
 - Yüklenen SSH özel anahtarı ve profil parolası yalnızca kayıt, değişiklik veya test isteğinde alınır. Yanıtlarda ve doğrulama hatalarında asla geri gönderme. Kayıtlı parolayı farklı bağlantı noktasına taşıma. Profil değişikliği onayları geçersiz kılmalı. Profil deposu ve anahtarını ayrı koru.
 - Seçim, sunucunun tanıdığı dosya ve nesne kimliğine bağlanır. Onay, tek bir hedef ve paket için geçerlidir. Belirsiz eşleşmeyi, kapsam genişlemesini ve mevcut nesne çakışmasını engelle.
+- Hedef rolünün süper kullanıcı yetkisini PostgreSQL üzerinden denetle. Profil kaydı ve aktarım onaylarını ayrı tut. TLS ayarını otomatik düşürme. Bağlantı hatalarında sunucunun ham yanıtını gösterme.
 - Hedefte mevcut nesneyi silme, değiştirme veya boşaltma. Kaynak yedeğini doğrudan hedefte çalıştırma. Yalnızca güvenilen arşivlerle çalış. Geçici veritabanı temizliği sadece o işin ürettiği isimle ve hazırlık sunucusunda gerçekleşebilir.
 - SQL değerlerini parametrele, nesne adları için psycopg.sql.Identifier kullan. PostgreSQL araçlarını argüman listesiyle ve kabuksuz başlat. Ham stderr, SQL veya satır değerlerini operatöre gösterme.
 - İşletim ortamına kurulum, gerçek anahtar erişimi ve gerçek hedefe yazma ayrı operasyonlardır. Geliştirme ve test için bunlara ihtiyaç yoktur.

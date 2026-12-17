@@ -67,6 +67,8 @@ export type Catalog = {
   ambiguous: number;
 };
 export type Plan = {
+  superuser: boolean;
+  user: string;
   token: string;
   host: string;
   database: string;

@@ -25,7 +25,11 @@ with tempfile.TemporaryDirectory() as tmp:
     key = vault.save(dict(kind="target", name="Test", host="target", port=5432, user="pilot",
                           database="postgres", password=password, sslmode="disable", schema="old"))
     saved = Store(work, dbfile=settings).data[key]
-    assert "old" in check_target(saved)
+    verified = check_target(saved)
+    assert "old" in verified["schemas"] and not verified["superuser"]
+    elevated = dict(saved, user="postgres", password=os.environ["TEST_PASSWORD"])
+    assert check_target(elevated)["superuser"]
+    print("PASS: role detection for regular and superuser connections")
     target = target_dsn(saved)
     with pg.connect(pg.profile(admin)) as db:
         payload = db.execute("SELECT payload FROM kasapg_profiles WHERE id=1").fetchone()[0]
@@ -71,3 +75,36 @@ with tempfile.TemporaryDirectory() as tmp:
         assert db.execute("INSERT INTO old.copy_road DEFAULT VALUES RETURNING id").fetchone()[0] == 2
         assert db.execute("SELECT to_regclass('old.other')").fetchone()[0] is None
     print("PASS: selected table, schema, structure only, PostGIS, sequence, indexes and collisions")
+
+    elevated_target = target_dsn(elevated)
+    params = dict(schema_id=plain["id"], table_id=plain["tables"][0]["id"],
+                  schema="old", table="approved_copy", structure=False)
+    plan = pg.prepare(dump, cat, params, work, admin, elevated_target)
+    assert plan["superuser"]
+    try:
+        pg.apply(plan, work, elevated_target)
+    except Problem as exc:
+        assert "onay" in str(exc)
+    else:
+        raise AssertionError("Missing superuser consent")
+    pg.apply(plan, work, elevated_target, confirm_superuser=True)
+    try:
+        pg.apply(plan, work, elevated_target, confirm_superuser=True)
+    except Problem as exc:
+        assert "zaten var" in str(exc)
+    else:
+        raise AssertionError("Superuser collision accepted")
+    params["table"] = "changed_role"
+    plan = pg.prepare(dump, cat, params, work, admin, target)
+    with pg.connect(pg.profile(elevated_target)) as db:
+        db.execute("ALTER ROLE pilot SUPERUSER")
+        try:
+            pg.apply(plan, work, target, confirm_superuser=True)
+        except Problem as exc:
+            assert "yetkisi değişti" in str(exc)
+        else:
+            raise AssertionError("Privilege change accepted")
+        finally:
+            db.execute("ALTER ROLE pilot NOSUPERUSER")
+        assert db.execute("SELECT to_regclass('old.changed_role')").fetchone()[0] is None
+    print("PASS: privileged restore, explicit consent, collision and role change guards")

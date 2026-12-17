@@ -13,7 +13,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from . import postgres, source, auth as credentials
 from .profiles import Store, check_target, available_files, PRIVATE, target_dsn
@@ -263,7 +263,7 @@ def test_profile(data: dict):
         row = store.candidate(data)
     try:
         if row["kind"] == "target":
-            return {"schemas": check_target(row)}
+            return check_target(row)
         if row["kind"] == "storage":
             rows = source.scan(store.config(row["id"], row))
             return {"labels": sorted({r["label"] for r in rows}), "count": len(rows)}
@@ -276,7 +276,27 @@ def test_profile(data: dict):
 
 @app.post("/api/profiles", dependencies=protected)
 def save_profile(data: dict):
-    return change_profile(data=data)
+    if data.get("kind") != "target":
+        return change_profile(data=data)
+    raw = data.copy()
+    confirmed = raw.pop("confirm_superuser", False)
+    if type(confirmed) is not bool:
+        raise Problem("Süper kullanıcı onayı geçersiz.")
+    with lock:
+        snapshot = store.data
+        row = store.candidate(raw)
+        previous = snapshot.get(row["id"])
+        # Disabling an unreachable target must not depend on a successful connection.
+        if previous and row == dict(previous, enabled=False):
+            return change_profile(data=raw)
+    # A direct save must enforce the same role check as the connection test.
+    result = check_target(row)
+    if result["superuser"] and not confirmed:
+        return dict(confirmation_required=True, **result)
+    with lock:
+        if store.data is not snapshot:
+            raise Problem("Profiller değişti. Hedefi yeniden açın.")
+        return change_profile(data=raw)
 
 
 @app.post("/api/profiles/{key}/delete", dependencies=protected)
@@ -393,18 +413,25 @@ def plan(data: Selection):
     return submit(f"Prova · {item['label']} → {data.profile} / {data.schema}.{data.table}", build)
 
 
+class Approval(BaseModel):
+    confirm_superuser: StrictBool = False
+
+
 @app.post("/api/plans/{token}/approve", dependencies=protected)
-def approve(token: str):
+def approve(token: str, approval: Approval):
     with lock:
         if active:
             raise HTTPException(409, "Başka bir işlem devam ediyor.")
         if token not in plans:
             raise Problem("Plan geçersiz veya kullanılmış.")
-        tmp, result, target, expires, name = plans.pop(token)
+        tmp, result, target, expires, name = plans[token]
+        if result["superuser"] and not approval.confirm_superuser:
+            raise Problem("Süper kullanıcı ile aktarım için açık onay gerekiyor.")
+        del plans[token]
         def publish():
             with tmp:
                 if time.time() >= expires or resolve_target(name) != target:
                     raise Problem("Planın süresi geçti veya hedef değişti.")
-                postgres.apply(result, Path(tmp.name), target)
+                postgres.apply(result, Path(tmp.name), target, confirm_superuser=approval.confirm_superuser)
                 return {"rows": result["rows"]}
         return submit(f"Aktarım · {name} / {result['schema']}.{result['table'] or '*'}", publish)

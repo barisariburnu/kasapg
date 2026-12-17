@@ -99,6 +99,46 @@ def connect(db):
     return psycopg.connect(**db, connect_timeout=10, autocommit=True)
 
 
+def target_connection(db):
+    """Expose only known categories. libpq errors may include host and login details."""
+    try:
+        return connect(db)
+    except psycopg.Error as exc:
+        text = str(exc).lower()
+        code = exc.sqlstate
+        if "pg_hba.conf" in text:
+            reason = "Sunucunun pg_hba.conf kuralları bu istemciye, kullanıcıya veya TLS seçimine izin vermiyor."
+        elif code == "28P01" or "password authentication failed" in text or "no password supplied" in text:
+            reason = "Kullanıcı adı veya parola doğrulanamadı."
+        elif code == "3D000" or ("database " in text and "does not exist" in text):
+            reason = "Veritabanı bulunamadı. Hedef veritabanı adını kontrol edin."
+        elif code == "42501" or "permission denied for database" in text:
+            reason = "Bu kullanıcıya hedef veritabanında CONNECT yetkisi gerekiyor."
+        elif code == "28000" or "is not permitted to log in" in text:
+            reason = "Rolün oturum açma yetkisini ve sunucunun kimlik doğrulama kurallarını kontrol edin."
+        elif "does not support ssl" in text:
+            reason = "Sunucu TLS desteklemiyor. Sunucuda TLS etkinleştirin."
+        elif "certificate" in text or "sslrootcert" in text:
+            reason = "TLS sertifikası doğrulanamadı. Sunucu adını, geçerlilik süresini ve CA dosyasını kontrol edin."
+        elif "ssl error" in text or "tls handshake" in text:
+            reason = "TLS bağlantısı kurulamadı. Sunucunun TLS ayarlarını kontrol edin."
+        elif "timeout" in text or "timed out" in text:
+            reason = "Hedefe bağlantı zaman aşımına uğradı."
+        elif "connection refused" in text:
+            reason = "Bağlantı reddedildi. PostgreSQL hizmetini ve portu kontrol edin."
+        elif "translate host name" in text or "resolve host" in text:
+            reason = "Sunucu adı çözümlenemedi. DNS ayarlarını kontrol edin."
+        else:
+            reason = "PostgreSQL bağlantısı kurulamadı. Hedef sunucunun günlüklerini kontrol edin."
+        raise Problem(reason) from None
+
+
+def target_role(conn):
+    if conn.info.server_version // 10000 != 16:
+        raise Problem("Hedef PostgreSQL 16 olmalı.")
+    return conn.execute("SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname=current_user").fetchone()[0]
+
+
 @contextmanager
 def stage(admin):
     db = dict(admin, dbname="kasapg_" + secrets.token_hex(12))
@@ -112,11 +152,8 @@ def stage(admin):
 
 
 def precheck(db, schema, table):
-    with connect(db) as conn:
-        if conn.info.server_version // 10000 != 16:
-            raise Problem("Pilot hedefi PostgreSQL 16 olmalı.")
-        if conn.execute("SELECT rolsuper FROM pg_roles WHERE rolname=current_user").fetchone()[0]:
-            raise Problem("Hedef için süper kullanıcı kullanılamaz.")
+    with target_connection(db) as conn:
+        superuser = target_role(conn)
         exists = conn.execute("SELECT 1 FROM pg_namespace WHERE nspname=%s", (schema,)).fetchone()
         if exists and not table:
             raise Problem("Hedef şema zaten var. Yeni bir şema adı seçin.")
@@ -127,7 +164,7 @@ def precheck(db, schema, table):
             conn.execute("SELECT has_database_privilege(current_database(),'CREATE')")
         if not allowed.fetchone()[0]:
             raise Problem("Hedefte oluşturma yetkisi yok.")
-        return bool(exists), [r[0] for r in conn.execute("SELECT extname FROM pg_extension")]
+        return superuser, bool(exists), [r[0] for r in conn.execute("SELECT extname FROM pg_extension")]
 
 
 def counts(conn, schema, names):
@@ -157,7 +194,7 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
     target, admin = profile(target_dsn), profile(stage_dsn)
     if (admin["host"], admin.get("port", "5432")) == (target["host"], target.get("port", "5432")):
         raise Problem("Hazırlık ve hedef farklı PostgreSQL sunucularında olmalı.")
-    existing, installed = precheck(target, dst, dest)
+    superuser, existing, installed = precheck(target, dst, dest)
     args = ["--exit-on-error", *OPTIONS]
     package = work / "approved.dump"
     schema_filter = ["--schema", src, "--strict-names"]
@@ -247,22 +284,30 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
     script = work / "restore.sql"
     run("pg_restore", [*OPTIONS, "--file", script, package])
     return dict(rows=expected, existing=existing, schema=dst, table=dest,
+                superuser=superuser, user=target["user"],
                 database=target["dbname"], host=target["host"], sha256=digest(script))
 
 
-def apply(plan, work, target_dsn):
+def apply(plan, work, target_dsn, *, confirm_superuser=False):
+    if plan["superuser"] and confirm_superuser is not True:
+        raise Problem("Süper kullanıcı ile aktarım için açık onay gerekiyor.")
     db = profile(target_dsn)
     schema, table = plan["schema"], plan["table"]
     script = work / "restore.sql"
     if digest(script) != plan["sha256"] or (db["dbname"], db["host"]) != (plan["database"], plan["host"]):
         raise Problem("Paket veya hedef değişti.")
-    exists, _ = precheck(db, schema, table)
+    superuser, exists, _ = precheck(db, schema, table)
+    if superuser != plan["superuser"] or db["user"] != plan["user"]:
+        raise Problem("Hedef rolü veya yetkisi değişti. Yeniden prova yapın.")
     if exists != plan["existing"]:
         raise Problem("Hedef şema değişti.")
     guards = work / "before.sql"
     verify = work / "after.sql"
-    with connect(db) as c:
+    with target_connection(db) as c:
         start = "SET LOCAL lock_timeout='10s'; SELECT pg_advisory_xact_lock(716248201);\n"
+        # Recheck on the actual psql session, before the first DDL statement.
+        start += sql.SQL("SELECT 1 / ((current_user = {} AND current_setting('is_superuser')::bool = {})::int);\n").format(
+            sql.Literal(plan["user"]), sql.Literal(superuser)).as_string(c)
         if table and not exists:
             start += sql.SQL("CREATE SCHEMA {};\n").format(sql.Identifier(schema)).as_string(c)
         guards.write_text(start, encoding="utf8")

@@ -31,11 +31,19 @@ Geçerli bir TLS sertifikası kullanın. Yönetim panelini güvenilir iç ağla 
 ## Profiller
 
 1. **Profiller → Yedek kaynakları → Yedek kaynağı ekle** ile yerel veya SFTP erişimi seçin. Her alanın dizini, alt dizin seçimi, tarama aralığı ve yeni dosyalar için bekleme süresi ayrıdır. Varsayılan aralık 300 saniye, bekleme 60 saniyedir. Bekleme, dosyanın eksiksiz olduğunu kanıtlamaz. **Bağlantıyı test et** ile bulunan dosya sayısını kontrol edin.
-2. **Profiller → Hedef veritabanları** ekranında mevcut bir PostgreSQL 16 veritabanını kaydedin. Süper kullanıcı kullanmayın. Hedef rolüne gerekli oluşturma yetkilerini verin. Uzak bağlantılarda sertifika ve sunucu adı doğrulamasını açık tutun. Bağlantıyı sınayarak yazılabilir şemaları görün ve isterseniz varsayılan şemayı seçin.
+2. **Profiller → Hedef veritabanları** ekranında mevcut bir PostgreSQL 16 veritabanını kaydedin. Tercihen sınırlı yetkili bir rol kullanın. Süper kullanıcı ile kaydetmek ve aktarım yapmak ayrı onay gerektirir. Uzak bağlantılarda sertifika ve sunucu adı doğrulamasını açık tutun. Bağlantıyı sınayarak yazılabilir şemaları görün ve isterseniz varsayılan şemayı seçin.
 3. **Yedek kaynakları** sekmesinde bir klasörün yanındaki **Veritabanı eşle** ile bulunan gruba görünen ad ve varsayılan hedef atayabilirsiniz. Eşleme isteğe bağlıdır. Bir depolamada birden fazla veritabanı bulunabilir. Eşlenmeyen yedekler de **Yedekler** ekranında görünür.
 4. **Yedekler** ekranında yedeği seçin. Yerel arşivlerin içeriği otomatik okunur. SFTP yedeklerinde **İçeriği aç** ile indirmeyi başlatın. Şifreli yedeklerde çözme işlemi bitince listeden şemayı veya tabloyu seçin. **Geri yüklemeyi planla** ile hedefi, yeni adı ve veri kapsamını kontrol edin. Hedefi değiştirebilir veya buradan yeni bir hedef ekleyebilirsiniz. **Prova başlat** seçeneği hedefe yazmaz. Sonucu ve satır sayılarını kontrol ettikten sonra aktarımı onaylayın. Onay 15 dakika geçerlidir ve tek kullanımlıktır.
 
 Hedef düzenlerken boş parola mevcut değeri korur. Bağlantı adresi, kullanıcı, veritabanı veya TLS ayarları değişirse parola yeniden istenir. Kayıtlı parola arayüze dönmez. Kullanılan profili silmeden önce kaynakla ilişkisini kaldırın. Profil değişiklikleri bekleyen onayları geçersiz kılar.
+
+## Hedef yetkisi ve TLS
+
+- **Bağlantıyı test et** ve **Kaydet** önce hedefe parolasız bir PostgreSQL TLS isteği gönderir. TLS desteği yoksa şifreli seçenekler bağlantıyı durdurur. Uygulama kendiliğinden şifresiz moda geçmez. **Kapalı** seçeneğiyle bağlantı ve aktarılan veriler şifrelenmez. Bunu yalnızca izole test ağında kullanın.
+- **Sertifika ve sunucu adını doğrula** tercih edilen ayardır. Sertifikayla eşleşen sunucu adını ve gerekiyorsa CA dosyasını seçin. **Şifreli bağlantı** seçeneği sunucu adını doğrulamaz.
+- Hedef rolüne oturum açma ve ilgili veritabanına bağlanma yetkileri verin. Mevcut şemada yeni tablo için şemada `USAGE` ve `CREATE`, yeni şema için veritabanında `CREATE` gerekir. Hedefte gereken eklentileri önceden hazırlayın.
+- Rol adı ne olursa olsun PostgreSQL süper kullanıcı yetkisi bildirirse, profil kaydı için uyarıyı okuyup kutuyu işaretleyin. Her aktarımda prova sonucundaki sunucu, kullanıcı, veritabanı ve nesneyi doğrulayıp ayrıca onaylayın. Bu rol tüm veritabanlarında geniş yetkilere sahiptir. Güvenilmeyen yedekleri kullanmayın.
+- Aktarım öncesinde rolün yetkisi değişirse yeniden prova gerekir. Süper kullanıcı onayı mevcut tabloların üzerine yazmaya veya mevcut şemaya tam şema yüklemeye izin vermez.
 
 ## Docker’ın dosya erişimi
 

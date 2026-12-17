@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { DialogFooter } from "@/components/ui/dialog";
-import { FieldGroup, Modal, Notice, Select, Spinner } from "@/components/common";
+import { SuperuserConsent, FieldGroup, Modal, Notice, Select, Spinner } from "@/components/common";
 import { date, message, num, runJob, type Selection, type Plan } from "@/lib/api";
 import { ProfileEditor, type Shared } from "./profiles";
 
@@ -27,6 +27,7 @@ export function Restore({
   const [structure, setStructure] = useState(Boolean(table && !table.data_id));
   const [adding, add] = useState(false);
   const [schemas, setSchemas] = useState<string[]>([]);
+  const [confirmed, confirmRole] = useState(false);
   const [plan, setPlan] = useState<Plan>();
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState("");
@@ -35,6 +36,7 @@ export function Restore({
   async function prepare(e: FormEvent) {
     e.preventDefault();
     if (busy || !profile) return;
+    confirmRole(false);
     setBusy("Prova sürüyor…");
     setError("");
     try {
@@ -56,11 +58,11 @@ export function Restore({
     }
   }
   async function approve() {
-    if (!plan || busy) return;
+    if (!plan || busy || (plan.superuser && !confirmed)) return;
     setBusy("Hedefe aktarılıyor…");
     setError("");
     try {
-      await runJob("api/plans/" + plan.token + "/approve");
+      await runJob("api/plans/" + plan.token + "/approve", { confirm_superuser: confirmed });
       setDone(true);
     } catch (e) {
       setError(message(e));
@@ -88,6 +90,8 @@ export function Restore({
               <dl className="properties">
                 <dt>Sunucu</dt>
                 <dd>{plan.host}</dd>
+                <dt>Kullanıcı</dt>
+                <dd>{plan.user}</dd>
                 <dt>Veritabanı</dt>
                 <dd>{plan.database}</dd>
                 <dt>Hedef</dt>
@@ -108,6 +112,9 @@ export function Restore({
                   </>
                 )}
               </dl>
+              {plan.superuser && !done && (
+                <SuperuserConsent restore checked={confirmed} onChange={confirmRole} disabled={!!busy} />
+              )}
             </div>
             <DialogFooter variant="bordered">
               {done ? (
@@ -120,7 +127,7 @@ export function Restore({
                   <Button variant="outline" disabled={!!busy} onClick={() => setPlan(undefined)}>
                     Geri dön
                   </Button>
-                  <Button disabled={!!busy} onClick={approve}>
+                  <Button disabled={!!busy || (plan.superuser && !confirmed)} onClick={approve}>
                     {busy ? <Spinner /> : <ArrowRight />}
                     {busy || "Onayla ve hedefe yükle"}
                   </Button>

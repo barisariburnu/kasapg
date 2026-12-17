@@ -29,7 +29,7 @@ docker compose ps
 | Değişiklik | Ek kontrol |
 |---|---|
 | Kaynak ve şifreleme | Yerel ve SFTP örnekleri, eksik metadata, yanlış anahtar, bozuk parça, kaynağın değişmesi ve bağlantı reddi |
-| Profiller | Şifreli dosya ve PostgreSQL ile yeniden açma, parola gizliliği, hedef değişikliği, SSH dosyasını yükleme ve gizleme, yanlış sunucu parmak izinin reddi, bağlı profili silme, aynı dosya adının farklı depolarda ayrılması, kaynağın varsayılan hedefi |
+| Profiller | Şifreli dosya ve PostgreSQL ile yeniden açma, parola gizliliği, hedef değişikliği, SSH dosyasını yükleme ve gizleme, yanlış sunucu parmak izinin reddi, bağlı profili silme, aynı dosya adının farklı depolarda ayrılması, kaynağın varsayılan hedefi, TLS reddinde parolasız durma, süper kullanıcıda ayrı kayıt ve aktarım onayı, prova sonrası rol değişikliği |
 | Katalog | Benzer adlar, Türkçe karakter, tanımsız veri girdisi ve TOC kimliği |
 | Geri yükleme | Mevcut ve yeni şema, tablo adı değiştirme, yalnızca yapı, doğru satır, sayaç, indeks, PostGIS, ad çakışması, hata sonrası hedef durumu |
 | Arayüz | İlk parola oluşturma, hatalı giriş, masaüstü ve mobil giriş, filtre, katalog ağacı, seçim, yapılandırılmamış hedef, geçmiş ve çıkış. Uzun bir şifreli yedek listesinde sol panel bağımsız kaymalı, seçilen yerel arşivin tabloları otomatik yüklenmeli ve aktarım düğmesi görünür kalmalı. Açık ve koyu temayı, Ctrl+K aramasını, klavyeyle diyalog açıp kapatmayı ve alt yolda sayfa yenilemeyi sınayın. Konsol hatası ve yatay taşma olmamalı. |

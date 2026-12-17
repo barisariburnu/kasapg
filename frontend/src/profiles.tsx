@@ -18,11 +18,19 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import { FieldGroup, Empty, Notice, Modal, Select, Spinner } from "@/components/common";
+import { SuperuserConsent, FieldGroup, Empty, Notice, Modal, Select, Spinner } from "@/components/common";
 
 type Draft = Partial<Profile> & { kind: Kind };
 export type Shared = { data: State; refresh: () => Promise<void> };
-type Result = { id: string; job?: string; schemas?: string[]; count?: number };
+type Result = {
+  id: string;
+  job?: string;
+  schemas?: string[];
+  count?: number;
+  superuser?: boolean;
+  tls_supported?: boolean;
+  confirmation_required?: boolean;
+};
 const labels = { storage: "Yedek kaynağı", source: "Veritabanı eşlemesi", target: "Hedef veritabanı" };
 
 export function Profiles({
@@ -237,6 +245,8 @@ export function ProfileEditor({
   const [ssh, setSsh] = useState(r.ssh_key || "");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [superuser, setSuperuser] = useState(false);
+  const [confirmed, confirmRole] = useState(false);
   const [info, setInfo] = useState("");
   const [schemas, setSchemas] = useState<string[]>([]);
   const [name, setName] = useState(r.name || "");
@@ -260,7 +270,8 @@ export function ProfileEditor({
     );
   }
   async function submit(form: HTMLFormElement, test: boolean) {
-    if (!form.reportValidity() || busy) return;
+    if (!form.reportValidity() || busy || (!test && superuser && !confirmed)) return;
+    if (test) confirmRole(false);
     setBusy(test ? "test" : "save");
     setError("");
     setInfo("");
@@ -284,12 +295,21 @@ export function ProfileEditor({
           throw Error("Boş olmayan, en fazla 32 KB boyutunda bir dosya seçin.");
         body.ssh_upload = await file.text();
       }
+      if (target && !test) body.confirm_superuser = confirmed;
       const result = await api<Result>("api/profiles" + (test ? "/test" : ""), body);
-      if (test) {
+      if (test || result.confirmation_required) {
         setSchemas(result.schemas || []);
+        setSuperuser(!!result.superuser);
+        confirmRole(false);
+        const connection =
+          tls !== "disable"
+            ? "TLS etkin."
+            : result.tls_supported
+              ? "TLS destekleniyor ancak bağlantı şifresiz."
+              : "TLS desteklenmiyor. Bağlantı şifresiz.";
         setInfo(
           result.schemas
-            ? "Bağlantı başarılı. " + result.schemas.length + " yazılabilir şema bulundu."
+            ? "Bağlantı başarılı. " + connection + " " + result.schemas.length + " yazılabilir şema bulundu."
             : "Bağlantı başarılı. " + result.count + " yedek bulundu.",
         );
       } else {
@@ -319,14 +339,20 @@ export function ProfileEditor({
             : "Mevcut bir PostgreSQL 16 veritabanına bağlanın."
       }
     >
-      <form
-        onSubmit={onSubmit}
-        onChange={() => {
-          setError("");
-          setInfo("");
-        }}
-      >
-        <div className="modal-body">
+      <form onSubmit={onSubmit}>
+        <div
+          className="modal-body"
+          inert={!!busy}
+          onChange={(event) => {
+            setError("");
+            const field = event.target as HTMLInputElement | HTMLSelectElement;
+            if (target && ["name", "schema", "enabled"].includes(field.name)) return;
+            setInfo("");
+            setSuperuser(false);
+            confirmRole(false);
+            setSchemas([]);
+          }}
+        >
           {mapping && (
             <Field label="Veritabanı / yedek grubu" htmlFor="label">
               <Select
@@ -524,6 +550,11 @@ export function ProfileEditor({
                   <option value="require">Şifreli bağlantı</option>
                   <option value="disable">Kapalı · yalnızca izole test ağı</option>
                 </Select>
+                <small>
+                  {tls === "disable"
+                    ? "Bağlantı şifrelenmez. Yalnızca izole bir ağda kullanın."
+                    : "TLS desteği test ve kayıt sırasında otomatik denetlenir."}
+                </small>
               </Field>
               {tls === "verify-full" && !!data.files.ca.length && (
                 <Field label="Sertifika otoritesi" htmlFor="ca">
@@ -553,6 +584,7 @@ export function ProfileEditor({
           {toggle("enabled", "Etkin")}
         </div>
         {(error || info) && <Notice error={!!error}>{error || info}</Notice>}
+        {superuser && <SuperuserConsent checked={confirmed} onChange={confirmRole} disabled={!!busy} />}
         <DialogFooter variant="bordered">
           {!mapping && (
             <Button
@@ -563,7 +595,7 @@ export function ProfileEditor({
               {busy === "test" ? <Spinner /> : <Unplug data-icon="inline-start" />}Bağlantıyı test et
             </Button>
           )}
-          <Button type="submit" disabled={!!busy || (mapping && !groups.length)}>
+          <Button type="submit" disabled={!!busy || (mapping && !groups.length) || (superuser && !confirmed)}>
             {busy === "save" && <Spinner />}Kaydet
           </Button>
         </DialogFooter>

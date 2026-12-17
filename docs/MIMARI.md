@@ -30,12 +30,12 @@
 | `POST /setup` | İlk yerel girişte benzersiz parolayı kaydeder ve oturum açar. |
 | `GET /session`, `POST /login`, `POST /logout` | İlk kurulum ve oturum durumu, tek oturum açma veya kapatma |
 | `GET /api`, `POST /api/scan` | Katalog özeti, hedef adları veya tarama işi |
-| `POST /api/profiles` | Profil oluşturma veya mevcut kimlikle güncelleme. Önceki onayları iptal eder. |
-| `POST /api/profiles/test` | Hedefte oluşturma yetkisi olan şemalar veya depolama alanındaki gruplar |
+| `POST /api/profiles` | Hedef bağlantısını doğrular. Süper kullanıcıda açık onay yoksa kayıt yapmadan `confirmation_required` döner. Başarılı kayıt bekleyen planları iptal eder. |
+| `POST /api/profiles/test` | Hedef için `schemas`, `tls_supported` ve `superuser` veya depolama alanındaki gruplar |
 | `POST /api/profiles/{id}/delete` | İlişkisiz kaydı siler. Yedeklere ve hedef nesnelere dokunmaz. |
 | `GET /api/catalog/{id}`, `POST /api/catalog/{id}` | Bellekteki içerik veya okuma işi |
 | `POST /api/plans` | Yedek, şema ve tablo kimlikleriyle prova işi |
-| `POST /api/plans/{token}/approve` | Tek kullanımlık aktarım onayı |
+| `POST /api/plans/{token}/approve` | Tek kullanımlık aktarım onayı. Süper kullanıcı için `confirm_superuser` alanı mantıksal `true` olmalı. |
 | `GET /api/jobs/{id}`, `GET /api/history` | Anlık iş durumu veya son 100 özet |
 
 POST çağrıları uygulama başlığını ve en fazla 64 KB içerik uzunluğunu gerektirir. Özel SSH anahtarı yalnızca test ve kayıt isteğinde gönderilir. Yanıtta sadece kayıt durumu bulunur. Yüklenen anahtar bellekte ayrıştırılır. Bağlantı sırasında sunucu parmak izi doğrulanmadan kimlik doğrulamasına geçilmez. API çağrıları oturum çereziyle korunur. Erişim günlüklerinde URL ve çerez kaydı tutmayın. Ters proxy de onay belirtecini kaydetmemelidir.
