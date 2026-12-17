@@ -13,7 +13,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, Field, ConfigDict
 
 from . import postgres, source, auth as credentials
 from .profiles import Store, check_target, available_files, PRIVATE, target_dsn
@@ -374,12 +374,10 @@ class Selection(BaseModel):
     backup: str
     schema_id: str
     table_id: str = ""
-    schema: str = Field(max_length=63)
+    target_schema: str = Field(alias="schema", max_length=63)
     table: str = Field(default="", max_length=63)
     profile: str
-    structure: bool = False
-    standalone: StrictBool = False
-    omit_external_keys: StrictBool = False
+    model_config = ConfigDict(extra="forbid")
 
 
 @app.post("/api/plans", dependencies=protected)
@@ -398,16 +396,16 @@ def plan(data: Selection):
             with source.archive(item, folder, store.config(item["storage"]), snapshot=True) as path:
                 if postgres.inspect(path)["fingerprint"] != cat["fingerprint"]:
                     raise Problem("Katalog değişti.")
-                result = postgres.prepare(path, cat, data.model_dump(), folder, stage, target)
+                result = postgres.prepare(path, cat, data.model_dump(by_alias=True), folder, stage, target)
             token = secrets.token_hex(24)
             expires = time.time()+900
             with lock:
                 plans[token] = tmp, result, target, expires, data.profile
-            return dict(token=token, expires=expires, **{k: v for k, v in result.items() if k != "function_guards"})
+            return dict(token=token, expires=expires, **result)
         except Exception:
             tmp.cleanup()
             raise
-    return submit(f"Prova · {item['label']} → {data.profile} / {data.schema}.{data.table}", build)
+    return submit(f"Prova · {item['label']} → {data.profile} / {data.target_schema}.{data.table}", build)
 
 
 @app.post("/api/plans/{token}/approve", dependencies=protected)

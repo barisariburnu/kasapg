@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import psycopg
+from pydantic import ValidationError
 
 from kasapg import app, postgres, profiles
 from kasapg.source import Problem
@@ -76,8 +77,16 @@ class TargetSafety(unittest.TestCase):
                 app.save_profile(dict(data, enabled=True))
             self.assertFalse(self.store.data[key]["enabled"])
 
+    def test_legacy_restore_flags_are_rejected_instead_of_copying_rows(self):
+        request = dict(backup="example", schema_id="1", table_id="2",
+                       schema="sample", table="demo", profile="test")
+        self.assertEqual(app.Selection(**request).model_dump(by_alias=True), request)
+        for flag in ("structure", "standalone", "omit_external_keys"):
+            with self.assertRaises(ValidationError):
+                app.Selection(**request, **{flag: True})
+
     def test_approval_must_be_explicit_and_plan_scoped(self):
-        result = dict(superuser=True, schema="example", table="demo", functions=["example.validate(integer)"])
+        result = dict(superuser=True, schema="example", table="demo")
         with patch.dict(app.plans, {"once": (None, result, None, 0, "target")}), \
                 patch.object(app, "submit") as submit:
             app.approve("once")

@@ -3,7 +3,6 @@ import { ArrowRight, CheckCircle2, Plus, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/field";
-import { Switch } from "@/components/ui/switch";
 import { DialogFooter } from "@/components/ui/dialog";
 import { FieldGroup, Modal, Notice, Select, Spinner } from "@/components/common";
 import { date, message, num, runJob, type Selection, type Plan } from "@/lib/api";
@@ -24,21 +23,17 @@ export function Restore({
   const [profile, choose] = useState(initial?.id || "");
   const [targetSchema, setSchema] = useState(initial?.schema || schema.name);
   const [targetTable, setTable] = useState(table?.name || "");
-  const [structure, setStructure] = useState(Boolean(table && !table.data_id));
-  const [standalone, setStandalone] = useState(false);
-  const links = table?.links;
-  const [omitExternal, setOmitExternal] = useState(false);
-  const needsConsent = !!links && !standalone;
+  const missingData = table ? !table.data_id : schema.tables.some((t) => !t.data_id);
   const [adding, add] = useState(false);
   const [schemas, setSchemas] = useState<string[]>([]);
   const [plan, setPlan] = useState<Plan>();
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const source = item.source_name + " / " + schema.name + (table ? "." + table.name : " · Tüm şema");
+  const source = item.source_name + " / " + schema.name + (table ? "." + table.name : " · Tüm tablolar");
   async function prepare(e: FormEvent) {
     e.preventDefault();
-    if (busy || !profile || needsConsent) return;
+    if (busy || !profile || missingData) return;
     setBusy("Prova sürüyor…");
     setError("");
     try {
@@ -50,9 +45,6 @@ export function Restore({
           schema: targetSchema,
           table: targetTable,
           profile,
-          structure,
-          standalone,
-          omit_external_keys: omitExternal,
         }),
       );
     } catch (e) {
@@ -88,7 +80,7 @@ export function Restore({
             <div className="modal-body">
               <Notice>
                 {done
-                  ? "Seçilen nesneler hedefte oluşturuldu."
+                  ? "Tablolar ve satırları hedefe kopyalandı."
                   : "Prova başarılı. Hedef bilgilerini kontrol edin."}
               </Notice>
               <dl className="properties">
@@ -106,21 +98,7 @@ export function Restore({
                   {plan.schema}.{plan.table || "*"}
                 </dd>
                 <dt>Kapsam</dt>
-                <dd>{structure ? "Yalnızca yapı" : "Yapı ve veri"}</dd>
-                {plan.omitted && (plan.omitted.triggers > 0 || plan.omitted.foreign_keys > 0) && (
-                  <>
-                    <dt>Kopyaya dahil değil</dt>
-                    <dd>
-                      {plan.omitted.triggers} tetikleyici · {plan.omitted.foreign_keys} yabancı anahtar
-                    </dd>
-                  </>
-                )}
-                {plan.new_schemas.length > 0 && (
-                  <>
-                    <dt>Yeni şemalar</dt>
-                    <dd>{plan.new_schemas.join(", ")}</dd>
-                  </>
-                )}
+                <dd>Yalnızca sütunlar ve satırlar</dd>
                 <dt>İçerik</dt>
                 <dd>
                   {num(Object.keys(plan.rows).length)} tablo ·{" "}
@@ -133,40 +111,6 @@ export function Restore({
                   </>
                 )}
               </dl>
-              {[
-                {
-                  label: done ? "Oluşturulan fonksiyonlar" : "Oluşturulacak fonksiyonlar",
-                  items: plan.functions,
-                },
-                { label: "Hedefteki eşleşen fonksiyonlar", items: plan.reused_functions },
-                { label: "Dış ilişkilerin bağlı olduğu tablolar", items: plan.references },
-              ].map(
-                ({ label, items }) =>
-                  items.length > 0 && (
-                    <details
-                      key={label}
-                      className="rounded-md border px-3 py-2 text-sm"
-                      open={items.length <= 3}
-                    >
-                      <summary className="cursor-pointer font-medium">
-                        {label} ({num(items.length)})
-                      </summary>
-                      <div className="mt-2 max-h-32 overflow-y-auto text-xs [overflow-wrap:anywhere]">
-                        {items.map((item) => (
-                          <div key={item}>
-                            <code>{item}</code>
-                          </div>
-                        ))}
-                      </div>
-                    </details>
-                  ),
-              )}
-              {!done && plan.references.length > 0 && (
-                <p className="text-muted-foreground text-sm">
-                  Dış anahtarların yapısı doğrulandı. Satırların hedefteki kayıtlarla eşleşmesi aktarım
-                  sırasında denetlenecek.
-                </p>
-              )}
             </div>
             <DialogFooter variant="bordered">
               {done ? (
@@ -241,56 +185,21 @@ export function Restore({
                   </Field>
                 )}
               </FieldGroup>
-              <label className="toggle-line">
-                Yalnızca yapı
-                <Switch checked={structure} onCheckedChange={setStructure} />
-              </label>
-              {!table && schema.external_foreign_keys > 0 && (
-                <div className="privilege-warning">
-                  <strong>Şemalar arası ilişkiler</strong>
-                  <p>
-                    {num(schema.external_foreign_keys)} yabancı anahtar başka şemalardaki tablolara bağlı. Bu
-                    tabloların hedefte bulunması gerekir.
-                  </p>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={omitExternal}
-                      disabled={!!busy}
-                      onChange={(e) => setOmitExternal(e.currentTarget.checked)}
-                    />
-                    Yalnızca diğer şemalara giden yabancı anahtarları kopyadan çıkar
-                  </label>
-                </div>
+              {missingData ? (
+                <Notice error>Seçimde verisi arşivlenmemiş tablo var. Veri içeren bir yedek seçin.</Notice>
+              ) : (
+                <p className="text-muted-foreground">
+                  Yalnızca sütun adları, veri tipleri ve yedekteki satırlar kopyalanır. Anahtarlar, kısıtlar,
+                  indeksler ve otomatik değer üretimi taşınmaz. Mevcut tabloların üzerine yazılmaz.
+                </p>
               )}
-              {links && (
-                <div className="privilege-warning">
-                  <strong>Bağımsız tablo kopyası</strong>
-                  <p>
-                    Bu tabloda {links.triggers} tetikleyici ve {links.foreign_keys} yabancı anahtar var.
-                    Kopyada bu işlemler ve ilişki kontrolleri çalışmaz.
-                  </p>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={standalone}
-                      disabled={!!busy}
-                      onChange={(e) => setStandalone(e.currentTarget.checked)}
-                    />
-                    Tetikleyicileri ve yabancı anahtarları kopya dışında bırakmayı onaylıyorum.
-                  </label>
-                </div>
-              )}
-              <p className="text-muted-foreground">
-                Prova geçici bir veritabanında çalışır. Mevcut nesnelerin üzerine yazılmaz.
-              </p>
               {error && <Notice error>{error}</Notice>}
             </div>
             <DialogFooter variant="bordered">
               <Button disabled={!!busy} variant="outline" onClick={close}>
                 Vazgeç
               </Button>
-              <Button type="submit" disabled={!!busy || !profile || needsConsent}>
+              <Button type="submit" disabled={!!busy || !profile || missingData}>
                 {busy ? <Spinner /> : error ? <RotateCcw /> : <Play />}
                 {busy || "Prova başlat"}
               </Button>

@@ -677,39 +677,6 @@ kbd {
   margin-right: 10px;
   cursor: pointer;
 }
-.privilege-warning {
-  border-radius: 9px;
-  border: 1px solid color-mix(in srgb, #d97706 50%, var(--border));
-  background: color-mix(in srgb, #e89614 9%, var(--background));
-  padding: 10px 12px;
-  display: grid;
-  gap: 6px;
-  font-size: 13px;
-  line-height: 18px;
-}
-.privilege-warning svg {
-  color: #d97706;
-}
-.privilege-warning label {
-  cursor: pointer;
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  font-weight: 500;
-}
-.privilege-warning input {
-  flex-shrink: 0;
-  margin-top: 2px;
-  width: 16px;
-  height: 16px;
-  accent-color: var(--foreground);
-}
-.modal form > .privilege-warning {
-  margin: 0 16px 12px;
-  max-height: 34dvh;
-  overflow: auto;
-  flex-shrink: 0;
-}
 .modal form > .notice {
   margin: 8px 16px 12px;
 }

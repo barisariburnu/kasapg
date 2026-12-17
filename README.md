@@ -2,7 +2,7 @@
 
 [**Türkçe kullanım kılavuzu**](docs/tr/README.md) · [Install with an AI agent](docs/agent-install.md) · [Troubleshooting](docs/troubleshooting.md) · [Contributing](CONTRIBUTING.md)
 
-KasaPG recovers one table or schema from a PostgreSQL 16 custom archive, including supported encrypted Databasus backups. Browse a local folder or SFTP source, inspect metadata, choose new destination names and rehearse the selection before approving a transfer.
+KasaPG copies the rows of one table or all tables in a schema from a PostgreSQL 16 custom archive, including supported encrypted Databasus backups. Browse a local folder or SFTP source, inspect metadata, choose new destination names and rehearse the selection before approving a transfer.
 
 The web interface is in Turkish. This single-operator pilot uses an isolated PostgreSQL staging service and a separate destination database. **Only use trusted archives.** Restore operations can execute code from the source. Keep the panel private.
 
@@ -27,9 +27,9 @@ For an agent-assisted installation, open the cloned repository in your agent and
 1. Choose **Yedek kaynakları → Yedek kaynağı ekle**. Set up a local directory or SFTP source. For a host folder, configure the read-only mount before starting Compose. See [installation and mounts](docs/agent-install.md).
 2. Add an existing PostgreSQL 16 database under **Hedef veritabanları**. Prefer a dedicated, limited role and verified TLS. You can associate a default target with each source database.
 3. Open **Yedekler**, choose an archive and select the table under **İçerik**. Choose **Geri yüklemeyi planla** and check the target names. Existing objects cannot be overwritten.
-4. **Prova başlat** runs a rehearsal in disposable staging databases. Check the destination, row counts and any omissions. **Onayla ve hedefe yükle** writes to the target. Approval expires in 15 minutes and is single use.
+4. **Prova başlat** runs a rehearsal in disposable staging databases. Check the destination and row counts. **Onayla ve hedefe yükle** writes to the target. Approval expires in 15 minutes and is single use.
 
-For a whole schema, choose a new schema name. For structure only, select **Yalnızca yapı**. An independent table copy requires explicit consent to omit triggers and foreign keys. CHECK constraints are preserved. Review the function signatures and new schemas in the rehearsal plan. A single final approval covers the role and function list. Identical functions are reused. Conflicts stop the transfer. Cross-schema foreign keys are preserved by default and need matching parent tables at the destination. See [PostGIS and dependency limits](docs/troubleshooting.md).
+Selecting a schema copies all its supported tables. Each new table contains only the column names, types and archived rows. Numeric IDs keep their values. Keys, constraints, defaults, identity generation, sequences, indexes, triggers, functions, views and grants are excluded. Tables with missing data entries or generated column values cannot be copied. See [data and PostGIS requirements](docs/troubleshooting.md).
 
 ## Operations
 

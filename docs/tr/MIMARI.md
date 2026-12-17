@@ -6,7 +6,7 @@
 |---|---|---|
 | `kasapg/source.py` | Yerel dizin, SFTP, eşleştirme, anlık kopya ve şifre çözme | Kaynakta dosya oluşturmaz. Özel metadata dışarı çıkmaz. |
 | `kasapg/profiles.py` | Depolama, kaynak ve hedef profilleri, doğrulama, şifreli kayıt ve bağlantı testi | İstemciden serbest DSN almaz. Parolaları yalnızca sunucuda çözer. |
-| `kasapg/dependencies.py` | Fonksiyon tanımlarını karşılaştırma ve şemalar arası yabancı anahtarlar | Prova sırasında hedeften yalnızca katalog bilgisi okur. |
+| `pg-query-python` | PostgreSQL sözdizimi ağacından yalnızca sütun adlarını ve tiplerini okur. | Kaynak tablo komutu doğrudan çalıştırılmaz. |
 | `kasapg/postgres.py` | TOC okuma, ad denetimi, hazırlık, prova, hedef işlemi | Bağlantı bilgisini tarayıcıdan kabul etmez. |
 | `kasapg/auth.py` | İlk kurulum ve scrypt doğrulaması | Parola özeti bir kez oluşturulur. Açık parola saklanmaz. |
 | `kasapg/app.py` | Oturum, HTTP API, tarama zamanlaması, tek iş, onay ve geçmiş | Tek süreçte çalışır. Katalog ve onaylar bellektedir. |
@@ -20,7 +20,7 @@
 1. `scan` her etkin depolama alanını kendi zaman aralığında, alt dizin ve bekleme ayarlarıyla tarar. Elle tarama tüm etkin alanları kapsar. Bir yedek ve yan dosyası tek kayıt olur. Dosya kimliği depolama kimliği ile göreli yolun özetidir. Kaynak profili, depolama ve yedek etiketi ikilisiyle eşleşir. Bir alanın hatası diğer alanların sonuçlarını silmez. Boyut, değiştirilme zamanı ve metadata özeti değişiklik kontrolünde kullanılır. Bunlar kaynak güvenilirliğinin kanıtı değildir.
 2. `archive` seçilen yerel açık arşivi listelerken yerinde okur. Uzak veya şifreli arşivi sınırlı bir geçici alanda hazırlar. AES-GCM parça doğrulaması başarısız olursa çıktı kullanılmaz. Kaynak dosyayı yerinde değiştiren bir üretici yerine atomik yayımlama tercih edilmelidir.
 3. `inspect` arşiv listesinden şema ve tablo kimliklerini, veri girdilerini ve tanım eşleşmelerini çıkarır. TOC metni belirsizse otomatik aktarım engellenir. Veri girdisinin varlığı satır sayısını kanıtlamaz.
-4. `prepare` seçimi tekrar kontrol eder. Hedefte yalnızca ön kontrol yapar. Unix soketi üzerinden ağdan yalıtılmış hazırlık sunucusunda geçici veritabanı oluşturur, tek tabloda kimliklere göre süzülmüş tanımları, şema seçiminde şema tanımlarını ve seçilen veriyi yükler, adları SQL tanımlayıcılarıyla eşler ve paket üretir. İkinci geçici veritabanındaki prova satır sayılarını karşılaştırır.
+4. `prepare` seçimi ve hedefi doğrular. PostgreSQL ayrıştırıcısıyla seçilen tablo tanımlarından yalnızca sütun adları ve tipleri alınır. Geçici veritabanında yeni tablolar oluşturulur. Yalnızca seçilen `TABLE DATA` kimlikleri yüklenir. İsimler eşlendikten sonra `pg_dump` ile bu tablolar paketlenir. Aynı paket ikinci bir geçici veritabanında denenir ve satır sayıları karşılaştırılır.
 5. `apply` tek kullanımlık plan ve paket özetini kontrol eder. Hedefte nesneleri tek işlemde oluşturur ve işlem kapanmadan satır sayılarını karşılaştırır. Bağlantı kaybında kesin başarı veya geri alma varsayılmaz.
 6. Geçici dizin iş bittiğinde veya plan süresi dolduğunda temizlenir. Yeni prova önceki planı geçersiz kılar. Kalıcı geçmişe seçilen nesneler, bağlantılar, paket özeti ve onay belirteci yazılmaz.
 
@@ -35,8 +35,8 @@
 | `POST /api/profiles/test` | Hedef için `schemas`, `tls_supported` ve `superuser` veya depolama alanındaki gruplar |
 | `POST /api/profiles/{id}/delete` | İlişkisiz kaydı siler. Yedeklere ve hedef nesnelere dokunmaz. |
 | `GET /api/catalog/{id}`, `POST /api/catalog/{id}` | Bellekteki içerik veya okuma işi |
-| `POST /api/plans` | Tek tabloda tetikleyici ve yabancı anahtarları dışlamak için `standalone`, tüm şemada yalnızca dış yabancı anahtarları dışlamak için `omit_external_keys` gerekir. Plan dışlanan adetleri `omitted`, yeni ve eşleşen fonksiyonları `functions` ve `reused_functions`, dış tabloları `references`, yeni şemaları `new_schemas` ile bildirir. |
-| `POST /api/plans/{token}/approve` | Tek kullanımlık plan onayı profil, hedef, fonksiyonlar ve rolü kapsar. Ek onay alanı gerekmez. |
+| `POST /api/plans` | `backup`, `schema_id`, `profile` ve hedef `schema` ile tablo verilerini prova eder. Tek tablo için `table_id` ve hedef `table` eklenir. Plan `rows` ile tablo başına satır sayısını bildirir. Eski aktarım seçenekleri reddedilir. |
+| `POST /api/plans/{token}/approve` | Tek kullanımlık plan onayı profil, hedef, tablolar ve rolü kapsar. Ek onay alanı gerekmez. |
 | `GET /api/jobs/{id}`, `GET /api/history` | Anlık iş durumu veya son 100 özet |
 
 POST çağrıları uygulama başlığını ve en fazla 64 KB içerik uzunluğunu gerektirir. Özel SSH anahtarı yalnızca test ve kayıt isteğinde gönderilir. Yanıtta sadece kayıt durumu bulunur. Yüklenen anahtar bellekte ayrıştırılır. Bağlantı sırasında sunucu parmak izi doğrulanmadan kimlik doğrulamasına geçilmez. API çağrıları oturum çereziyle korunur. Erişim günlüklerinde URL ve çerez kaydı tutmayın. Ters proxy de onay belirtecini kaydetmemelidir.

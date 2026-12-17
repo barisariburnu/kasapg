@@ -1,5 +1,7 @@
 # KasaPG geliştirme ve teslim kontrolü
 
+PostgreSQL ayrıştırıcısı yerel kütüphane kullanır. Windows üzerinde Python testlerini Linux konteyneri veya WSL içinde çalıştırın.
+
 ## Yerel geliştirme
 
 Python 3.13 veya daha yeni bir sürümle izole sanal ortamı depo dışında oluşturun. Etkinleştirdikten sonra proje kökünden çalışın. Python ile yerel çalıştırma için PostgreSQL 16 istemci araçlarının zstd desteğiyle PATH üzerinde bulunması gerekir. Docker imajı bu araçları içerir.
@@ -29,9 +31,9 @@ docker compose ps
 | Değişiklik | Ek kontrol |
 |---|---|
 | Kaynak ve şifreleme | Yerel ve SFTP örnekleri, eksik metadata, yanlış anahtar, bozuk parça, kaynağın değişmesi ve bağlantı reddi |
-| Profiller | Şifreli dosya ve PostgreSQL ile yeniden açma, parola gizliliği, hedef değişikliği, SSH dosyasını yükleme ve gizleme, yanlış sunucu parmak izinin reddi, bağlı profili silme, aynı dosya adının farklı depolarda ayrılması, kaynağın varsayılan hedefi, TLS reddinde parolasız durma, süper kullanıcıda tek plan onayı, fonksiyon eşleşmesi ve çakışması, şemalar arası yabancı anahtarlar, prova sonrası rol değişikliği |
+| Profiller | Şifreli dosya ve PostgreSQL ile yeniden açma, parola gizliliği, hedef değişikliği, SSH dosyasını yükleme ve gizleme, yanlış sunucu parmak izinin reddi, bağlı profili silme, aynı dosya adının farklı depolarda ayrılması, kaynağın varsayılan hedefi, TLS reddinde parolasız durma, süper kullanıcıda tek plan onayı, prova sonrası rol değişikliği |
 | Katalog | Benzer adlar, Türkçe karakter, tanımsız veri girdisi ve TOC kimliği |
-| Geri yükleme | Mevcut ve yeni şema, tablo adı değiştirme, yalnızca yapı, doğru satır, sayaç, indeks, PostGIS, ad çakışması, hata sonrası hedef durumu |
+| Geri yükleme | Mevcut ve yeni şema, tablo adı değiştirme, boş tablo, eksik veri girdisi, PostGIS, kimlik değerleri, NULL, çakışma ve hata sonrası hedef durumu. Anahtar, kısıt, sayaç, varsayılan, indeks, fonksiyon ve tetikleyici oluşmadığını katalogdan kontrol edin. |
 | Arayüz | İlk parola oluşturma, hatalı giriş, masaüstü ve mobil giriş, filtre, katalog ağacı, seçim, yapılandırılmamış hedef, geçmiş ve çıkış. Uzun bir şifreli yedek listesinde sol panel bağımsız kaymalı, seçilen yerel arşivin tabloları otomatik yüklenmeli ve aktarım düğmesi görünür kalmalı. Açık ve koyu temayı, Ctrl+K aramasını, klavyeyle diyalog açıp kapatmayı ve alt yolda sayfa yenilemeyi sınayın. Konsol hatası ve yatay taşma olmamalı. |
 | Dağıtım | Yalnızca web ve hazırlık servislerinin tanımlandığını doğrula. Derleme bağlamında yalnızca gerekli kaynakların olduğunu kontrol et. |
 | Belgeler ve örnekler | Tüm bağlantılar açılmalı. Gerçek isim, arşiv adı, dizin, kimlik, adres, iç ağ bilgisi, olay zamanı, ekran görüntüsü ve gizli değer bulunmamalı. |

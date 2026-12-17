@@ -4,6 +4,8 @@ Use an isolated clone and synthetic archives. Open a small issue describing expe
 
 ## Local checks
 
+The PostgreSQL parser ships native Linux and macOS wheels. Use Linux containers or WSL for the Python checks on Windows.
+
 Use Python 3.13 in a virtual environment, Node.js 24 and Docker with Compose v2. Run from the repository root.
 
 ```sh

@@ -46,11 +46,15 @@ TLS desteği test ve kayıt sırasında ayrı, kimlik bilgisi içermeyen Postgre
 
 ## 010 · Seçim düzeyinde bağımlılık denetimi
 
+Nesne aktarımı kapsamı 2026-12-17 tarihinde 014 numaralı kararla değişti.
+
 Tek tablo yüklemesi için arşivdeki sayısal nesne kimliklerinden sıralı tanım listesi oluşturulur. İlgisiz görünümler ve tablolar hazırlığa alınmaz. Tetikleyicilerin ve yabancı anahtarların dışlanması kullanıcı onayı gerektirir. Tam şema yüklemesinde bu seçenek kullanılmaz.
 
 PostGIS arşivde yer alsa bile hedefte eksikse önce seçilen paket eklentisiz denenir. Hata sonrasında temiz ve PostGIS etkin bir prova ortamında başarı sağlanırsa eksik eklenti bildirimi gösterilir. İki prova da başarısız olursa ilk hata korunur. Ek maliyet başarısız paketlerde ikinci bir geçici veritabanıdır.
 
 ## 011 · Özel fonksiyona bağlı CHECK kısıtları
+
+Nesne aktarımı kapsamı 2026-12-17 tarihinde 014 numaralı kararla değişti.
 
 Bu kararın yerini 2026-12-17 tarihinde 012 numaralı karar aldı.
 
@@ -58,15 +62,23 @@ Tablo tanımı bir özel fonksiyona başvurduğunda tek başına yüklenemeyebil
 
 ## 012 · Fonksiyonları kısıtlarla birlikte taşıma
 
+Nesne aktarımı kapsamı 2026-12-17 tarihinde 014 numaralı kararla değişti.
+
 2026-12-17 tarihli 013 numaralı karar bu kaydı kısmen günceller.
 
 Kısıtların çıkarılması hedefte veri bütünlüğünü zayıflatıyordu. Tek tablo ve tüm şema seçimleri artık aynı arşiv bağımlılıklarını izler. Hazırlıkta seçilen tanımların kullandığı fonksiyonlar ve şema seçiminde şemanın kendi fonksiyonları kurulur. Paket ikinci bir geçici veritabanında sınanır. Fonksiyon imzaları karşılaştırılır. Hedefte kod çalışabileceğinden operatör ayrı onay verir. Aynı adlı mevcut fonksiyonlar korunur. Metin içinde çözülen bağımlılıklar ve eklenti gereksinimleri otomatik aktarımın sınırıdır. Yeni bir dil veya yetki türü eklenmeden önce çalıştırma yetkileri yeniden incelenmelidir.
 
 ## 013 · Tek plan onayı ve bağımlılıkların yeniden kullanımı
 
+Nesne aktarımı kapsamı 2026-12-17 tarihinde 014 numaralı kararla değişti.
+
 2026-12-17 tarihinde 009 ve 012 kararlarının ayrı onay ve ad çakışması kuralları güncellendi. Profil kaydı rolü doğrular. Aktarımın tek onayı rolü, fonksiyonları ve hedefi kapsar. Aynı imzada PostgreSQL tarafından üretilen tanımlar sabit arama yolunda karşılaştırılır. Eşleşen fonksiyonlar ve açıklamaları uygulama listesinden çıkarılır. Tanım özetleri aktarım işlemi içinde yeniden denetlenir. Farklı tanımlar mevcut nesneyi değiştirmeden aktarımı durdurur.
 
 Dış yabancı anahtarlar prova sırasında hedefin benzersiz anahtarlarından hazırlanan boş tablolarla sınanır. Satır eşleşmeleri hedefte aynı işlem içinde denetlenir. Dış ilişkilerin çıkarılması ayrı bir seçimdir. Çok kullanıcılı yetkilendirmeye geçilirse onay kapsamı yeniden değerlendirilmelidir.
+
+## 014 · Yalnızca tablo değerlerini kopyalama
+
+2026-12-17 tarihinde 010–013 kararlarındaki nesne aktarımı ve bağımlılık seçenekleri kaldırıldı. Seçim artık yalnızca tablo sütunları ve arşivdeki satırlardır. Anahtarların, kısıtların ve çalıştırılabilir tanımların taşınması kapsam dışıdır. `pg-query-python` ile PostgreSQL sözdizimini ayrıştırmak, iç içe ifadeler ve tırnaklı adlar içeren tanımları metin değişiklikleriyle düzenleme ihtiyacını kaldırır. Gerçek değer saklanmadığında işlem durur. Oluşan tablolar uygulamanın özgün doğrulama ve erişim kurallarını uygulamaz.
 
 ## Yeni karar eklemek
 

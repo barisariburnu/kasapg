@@ -14,15 +14,11 @@ WHERE name = 'postgis';
 
 An empty result means the server does not advertise the extension. A null installed version means it is available but inactive in this database. See the [PostGIS installation guide](https://postgis.net/docs/postgis_installation.html). KasaPG does not install extensions on targets.
 
-## Single-table copies
+## Table copies
 
-The table path selects catalog IDs for the table and associated definitions. It avoids unrelated views and tables. Owned sequences, primary keys and supported indexes are included. Custom types, functions, shared sequences or cross-schema references may still prevent recovery. The [PostgreSQL restore documentation](https://www.postgresql.org/docs/16/app-pgrestore.html) describes the limitations of object selection.
+A schema selection copies its tables using the same process as a single table. Only the selected TABLE definitions are parsed. KasaPG builds plain columns, loads matching TABLE DATA entries and rehearses a fresh package. It never imports indexes, constraints, defaults, sequences, functions, policies or views.
 
-When **Bağımsız tablo kopyası** appears, the selected table has triggers or foreign keys. Opt in only if you want a separate recovery copy without those objects. Check the omission counts before approving. For complete application behavior, stop and plan a dependency-aware recovery with a database administrator. Structure-only mode still requires compatible column types.
-
-A schema may reference tables outside the selection. Provide the parent tables, matching unique keys with built-in types and REFERENCES privileges. Rehearsal checks structure only for external keys. The target transaction validates the actual row relationships. For an independent copy, explicitly opt out of external keys while retaining internal relationships.
-
-A single-table restore follows function dependencies recorded in the archive. A schema restore includes the schema's functions. Both retain CHECK constraints and can bring in referenced functions from other schemas. Review the role, planned signatures and new schemas before approving the transfer. Matching signatures and equal PostgreSQL `pg_get_functiondef` output allow reuse without changing the owner, grants or comments. Different definitions or unexpected overloads stop the plan. No automatic replacement occurs. Only SQL and PL/pgSQL invoker functions are supported. PostgreSQL [does not track every dependency in string bodies](https://www.postgresql.org/docs/16/ddl-depend.html). Preserve original names for hard-coded references and test runtime behavior separately, especially after a structure-only rehearsal.
+An empty table can have a valid data entry with zero rows. If an entry is missing, KasaPG stops. PostgreSQL 16 omits generated column values from the dump, so KasaPG stops for those columns as well. Use a trusted archive with the computed values materialized as ordinary columns if needed. Identity and serial values already present in the data are copied without their generators. User-defined types unavailable in staging, partitioning and inheritance can prevent a copy.
 
 If a rehearsal fails, record the phase and version. Never post the archive, real object names, raw SQL or database logs. Reproduce the problem with synthetic tables. If the target already contains the object, choose a new name.
 

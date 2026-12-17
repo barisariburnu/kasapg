@@ -4,7 +4,7 @@
 
 Proje planı · Pilot ve sonraki sürümler
 
-KasaPG, Databasus’un oluşturduğu PostgreSQL yedeklerini salt okunur tarayan, içeriklerini şema ve tablo düzeyinde gösteren bir web uygulamasıdır. Operatör bir yedek seçer, kurtarmak istediği nesneyi bulur ve hedef sunucuyu, veritabanını, şemayı ve gerekiyorsa yeni tablo adını belirler. Uygulama bağımlılıkları ve çakışmaları gösterir, onaylanan aktarımı çalıştırır ve sonucu doğrular.
+KasaPG, Databasus’un oluşturduğu PostgreSQL yedeklerini salt okunur tarayan, içeriklerini şema ve tablo düzeyinde gösteren bir web uygulamasıdır. Operatör bir yedek seçer, kurtarmak istediği nesneyi bulur ve hedef sunucuyu, veritabanını, şemayı ve gerekiyorsa yeni tablo adını belirler. Uygulama sütun türlerini ve çakışmaları denetler, onaylanan aktarımı çalıştırır ve sonucu doğrular.
 
 **Başarı ölçütü** — Bir operatör, dün silinen bir tablonun yedekteki hâlini ayrı bir adla açabilmeli. Bunun için kaynak sunucuya erişmesi, tüm veritabanının verilerini geri yüklemesi veya çalışan tabloyu değiştirmesi gerekmemeli. Yedek oluşturma, zamanlama ve saklama işlemleri Databasus’ta kalır.
 
@@ -32,15 +32,15 @@ Operatör Yedek kaynakları ekranında bir klasör tanımlar. Aynı satırdaki V
 |---|---|---|---|
 | Eski veriyi karşılaştırma | `demo.ornek` | Test sunucusu → `inceleme` → `kurtarma.ornek_kopya` | Yeni tablo oluşur. Mevcut `demo.ornek` korunur. |
 | Silinen tabloyu kurtarma | `demo.ornek` | Yetkili sunucu → `deneme` → `demo.ornek` | Hedef tablo yoksa ve bağımlılıklar uygunsa aynı adla oluşturulur. |
-| Şemayı farklı adla açma | `demo` | Test sunucusu → `inceleme` → `demo_kopya` | Desteklenen şema nesneleri aynı tablo adlarıyla yeni şemaya taşınır. |
+| Şemayı farklı adla açma | `demo` | Test sunucusu → `inceleme` → `demo_kopya` | Tablolar kendi adlarıyla hedef şemaya kopyalanır. |
 | Canlı tabloya denk gelme | `demo.ornek` | `deneme` → mevcut `demo.ornek` | İş engellenir. Operatör yeni ad veya farklı hedef seçer. |
 
 ### Ekranlar
 
 1. **Yedekler.** En yeni yedekler üstte listelenir. Operatör tarih aralığı, kaynak veritabanı, biçim ve durumla filtreler. “Yeniden tara” işlemi arka planda çalışır. Dosyaya erişilemiyorsa nedeni aynı satırda görünür.
-2. **Yedek içeriği.** Solda şema ağacı, sağda aranabilir tablo listesi bulunur. “Yapı var”, “Veri girdisi var” ve “Eklenti verisi” ayrı işaretlerdir. Aynı adlı tablolar tam şema adıyla gösterilir. Görünüm, fonksiyon ve tetikleyiciler ilgili nesnenin ayrıntılarında listelenir.
+2. **Yedek içeriği.** Şema ağacında tabloları ara. Hangi tabloların satır verisi içerdiğini göster.
 3. **Hedef seçimi.** Operatör yetkili bağlantı profilini, mevcut veritabanını, mevcut veya yeni şemayı seçer. Tek tablo seçtiyse hedef tablo adını düzenleyebilir. Tüm şema seçtiyse yalnızca hedef şema adı değişir. Arayüz kaynak ve hedefi yan yana gösterir.
-4. **Ön kontrol ve prova.** Sistem oluşturulacak, önceden bulunması gereken ve aktarım dışında kalan nesneleri ayrı listeler. Örneğin “Hedefte PostGIS etkin değil. Geometri sütunu oluşturulamaz.” uyarısı işi engeller. Hedefe yazmadan yapılan prova, geçici ortamda gerçek aktarımı sınar.
+4. **Ön kontrol ve prova.** Hedefe yazmadan satır sayılarını ve gereken sütun tiplerini doğrula.
 5. **Onay ve izleme.** Operatör sunucu, veritabanı, tam nesne adları, veri kapsamı ve uyarıları görür. Onaydan sonra işi takip eder, uygun aşamada iptal edebilir ve tarayıcı kapansa da geçmişten sonucu açabilir.
 6. **İş raporu.** Kim, hangi yedekten, nereye, ne zaman aktarım yaptı? Kaç satır aktarıldı? Hangi nesneler doğrulandı? Hata olursa hangi aşamada durdu ve hedef değişti mi? Rapor bu soruları yanıtlar.
 
@@ -49,9 +49,9 @@ Operatör Yedek kaynakları ekranında bir klasör tanımlar. Aynı satırdaki V
 | Konu | İlk sürüm | Sonraki sürüm adayı |
 |---|---|---|
 | Kaynak | Yerel dizin ve SFTP üzerinden PostgreSQL CUSTOM ile şifreli Databasus çiftleri | Ek arşiv biçimleri, nesne depoları ve Databasus entegrasyonu |
-| Seçim | İş başına bir tablo veya bir şema, yapı ve veri birlikte ya da yalnızca yapı | Çoklu tablo seçimi, satır filtresi |
+| Seçim | Bir tablo veya bir şemadaki tüm tabloların sütunları ve satırları | Çoklu tablo seçimi, satır filtresi |
 | Hedef | Kayıtlı sunucuda mevcut veritabanı, yeni şema veya mevcut şemada yeni tablo | Yetkili yeni veritabanı oluşturma, mevcut şemaları birleştirme |
-| Çakışma | Durdur ve yeni ad öner. Aynı adlı indeks ve sequence de kontrol edilir. | Mevcut tabloya yalnızca veri aktarımı, anahtar bazlı birleştirme ve kontrollü değiştirme |
+| Çakışma | Durdur ve yeni ad öner. Mevcut tabloları değiştirme. | Ad eşleme önerileri |
 | Uyumluluk | İlk pilot PostgreSQL 16 → 16, zstd ve doğrulanmış PostGIS tipleri | Test matrisi genişledikçe diğer kaynak ve hedef sürümleri |
 
 Şifreli dosyalar yalnızca seçildiklerinde geçici çalışma alanında açılır. Şifreli olduğu doğrulanamayan dosyaya “Biçim tanınmadı” denir. Fiziksel yedek, WAL/PITR zinciri ve düz SQL dosyaları katalogda durumlarıyla görünür. Bunlardan doğrudan tablo seçilmez. [Databasus güvenlik ve şifreleme açıklaması](https://databasus.com/security/).
@@ -80,33 +80,23 @@ Kesin satır sayısı ve açılmış tablo boyutu katalogdan tahmin edilmez. Bun
 
 ## 5. Geri yükleme motoru
 
-**Temel teknik karar** — PostgreSQL’in [pg_restore](https://www.postgresql.org/docs/16/app-pgrestore.html) aracı arşivi listeler ve seçili girdileri yükler. `-t` ve `-n` filtreleri tüm bağımlılıkları kendiliğinden getirmez. Örneğin tablo seçimi indeksleri dışarıda bırakabilir. Araçta kaynak adını başka bir hedef adına eşleyen genel bir seçenek de bulunmaz. Bu nedenle ilk sürümde isim değişiklikleri yalıtılmış bir hazırlık veritabanında yapılır.
+1. **Seçim.** Arşiv sürümünü ve seçilen tablo kimliklerini doğrula. Şema seçiminde yalnızca tablolara ait girdileri topla. Her tablonun veri girdisi bulunmalı.
+2. **Hedef kontrolü.** Rolü, PostgreSQL sürümünü, şema oluşturma veya tablo ekleme yetkisini ve seçilen tüm adları kontrol et. Çakışma varsa yazmadan dur.
+3. **Sütunlar.** Seçilen tablo tanımlarını PostgreSQL sözdizimi ağacına çevir. Yalnızca sütun adları ve veri tipleri ile yeni tablo tanımları oluştur. Eksiksiz değer üretilemeyen seçimleri reddet.
+4. **Veri.** Ağdan yalıtılmış geçici ortamda yalnızca ilgili `TABLE DATA` girdilerini yükle. Tablo ve şema adlarını eşle. Yeni tabloları paketle.
+5. **Prova.** Paketi ikinci bir geçici veritabanında yükle. Hedef eklentilerinin uyumunu ve tablo başına satır sayılarını sınayıp sonucu kullanıcıya göster.
+6. **Onay ve aktarım.** Tek kullanımlık planı hedef, rol, paket özeti ve beklenen satır sayılarıyla doğrula. Yeni tabloları tek işlemde oluştur. Satır sayıları eşleşmezse işlemi geri al. Geçici dosyaları temizle.
 
-### İşlem sırası
+### Aktarım kapsamı
 
-1. **Seçimi sabitle.** Arşiv kimliğini, TOC kimliklerini, kapsamı ve hedef profilini doğrula. Dosya yolunu veya komut satırını tarayıcıdan alma. Boşluk ve özel karakter içeren adlar belirsizse işlemden önce kesin kimlik eşlemesi iste.
-2. **Hedefi salt okunur incele.** Sunucu kimliği, veritabanı, yazılabilirlik, sürüm, karakter kodlaması, yetki, eklentiler ve isim çakışmalarını kontrol et. Kaynak şemaya erişim gerekmez. Geçici disk, hedef kapasitesi ve işlem günlüğü için alan hesabı yap. Ölçülemeyen hedef kapasitesini raporla.
-3. **Bağımlılıkları çıkar.** İşe özel, izole PostgreSQL ortamında gerektiğinde arşivin tüm nesne tanımlarını verisiz kur. Katalogları ve `pg_depend` ilişkilerini kullanarak tablo, tip, varsayılan değer, sequence, kısıt, indeks, görünüm ve tetikleyici ilişkilerini belirle. Bu aşamada diğer tabloların satırlarını yükleme.
-4. **Seçilen veriyi hazırla.** Temiz bir hazırlık veritabanında gereken tanımları, seçili `TABLE DATA` ve ilişkili `SEQUENCE SET` girdilerini, ardından indeks ve kısıtları arşiv sırasına göre uygula. `pg_restore --use-list` listesi sunucuda üretilir. Yapı modunda veri ve kaydedilmiş sayaç durumları atlanır. Hatalarda işi durdur.
-5. **İsimleri eşle.** Hazırlık ortamında [ALTER SCHEMA … RENAME TO](https://www.postgresql.org/docs/16/sql-alterschema.html) veya [ALTER TABLE … SET SCHEMA ve RENAME TO](https://www.postgresql.org/docs/16/sql-altertable.html) kullan. Bağlı indeks ve sequence adlarını ayrıca kontrol et. SQL metninde toplu bul/değiştir yapma. Aynı şemaya ikinci kopya alınırken desteklenen bağlı nesnelere benzersiz ad üret ve operatöre göster.
-6. **Aktarım paketini doğrula.** [pg_dump](https://www.postgresql.org/docs/16/app-pgdump.html) ile eşlenmiş nesneleri yeniden dışa aktar. Yeni arşivin içeriğini onay kapsamıyla karşılaştır. Hedefin ilgili ön koşullarını taklit eden boş bir prova ortamında aynı paketi yükle. Plan dışı nesne, çözülmemiş bağımlılık veya satır farkı varsa ilerleme.
-7. **Onay al.** Kaynak özeti, paket özeti, hedef kimliği, isimler, kapsam, beklenen satırlar ve uyarılar tek bir plan sürümüne bağlanır. Hedef veya seçim değişirse eski onay geçersiz olur. Hazırlanan paket süreli saklanır.
-8. **Hedefe uygula.** Yalnızca doğrulanan paketi kullan. Hedefte kilit al, ön koşulları yeniden kontrol et, yeni nesneleri ve veriyi tek bir işlemde oluştur. Kaynak sahiplikleri, erişim izinleri ve tablespace eşlemeleri aktarılmaz. `--clean`, `--create`, `DROP`, `TRUNCATE` ve mevcut sayaçlara yazma kapalıdır.
-9. **Doğrula ve kapat.** İşlem tamamlanmadan önce satır sayılarını, sütun türlerini, anahtarları, indeks geçerliliğini ve yeni sayaç durumunu hazırlık raporuyla karşılaştır. Beklenen sonuçtan sapma hata üretir. Başarıda onayla, hatada geri al. Sonucu kaydet ve işe ait geçici verileri temizle.
-
-Hedefte kilit, yükleme ve doğrulamanın aynı oturumda kalması için teknik denemede [psql](https://www.postgresql.org/docs/16/app-psql.html) ile `-X --single-transaction -v ON_ERROR_STOP=1` ve sıralı dosyalar sınanır. Yalnızca güvenilen, yeniden üretilmiş ve kapsamı kontrol edilmiş paketler kabul edilir. Kendi işlem yönetimini içeren veya tek işlemde çalışmayan komutlar reddedilir. Tek işlem sınırlarını aşan işler için ilk sürümde kısmi yazıma geçilmez.
-
-### Bağımlılık kararları
-
-| Durum | Uygulamanın davranışı |
+| Kaynak | Hedefteki sonuç |
 |---|---|
-| Tabloya ait PK, UNIQUE, CHECK, indeks, identity veya sahipli sequence | İlgili tanımları ve uygun sayaç durumunu dahil et. Eksik öğeyi sessizce atlama. |
-| Başka tabloya giden yabancı anahtar | Aynı kapsamdaysa doğru sırada yükle. Dışarıdaysa hedefteki karşılığı ve veri uyumu kanıtlanamıyorsa dur. Başka tablonun verisini izinsiz taşıma. |
-| Geometri veya coğrafya sütunu | Gereken PostGIS bileşenlerini, tip, boyut ve SRID uyumunu kontrol et. Özel koordinat sistemi eksikse belirt. Eklentileri DBA hazırlar. |
-| Görünüm, fonksiyon veya tetikleyici | Şema kapsamındaki desteklenen nesneleri doğrula. Dinamik SQL, sabit şema adı veya belirsiz dış referans varsa otomatik yeniden adlandırmayı engelle. |
-| Bölümlü tablo, paylaşılan sequence, large object, yabancı tablo, RLS veya özel yetki gereksinimi | Ayrı kabul testi geçene kadar gerekçesiyle engelle. Şemanın bir kısmını atlayıp tamamını başarılı gösterme. |
-
-PostgreSQL, metin olarak tanımlanmış [fonksiyon gövdelerindeki bütün bağımlılıkları izleyemez](https://www.postgresql.org/docs/16/ddl-depend.html). Başarılı bir prova da her dinamik sorgunun doğru çalışacağını kanıtlamaz. Operatör, desteklenmeyen nesnenin adını ve çözüm önerisini görmelidir.
+| Sütun adı, veri tipi, uzunluk, hassasiyet ve kayıtlı değer | Korunur. |
+| Serial ve identity | Sayısal değer korunur. Otomatik üretim ve sayaç taşınmaz. |
+| PK, FK, UNIQUE, CHECK, NOT NULL, varsayılan, indeks | Oluşturulmaz. |
+| Tetikleyici, fonksiyon, görünüm, kural, sahiplik ve yetkiler | Kopyalanmaz. |
+| PostGIS | Geometri ve SRID korunur. Gerekli eklenti hedefte önceden etkin olmalıdır. |
+| Veri girdisi eksik tablo, hesaplanan sütun, kalıtım, bölümleme | Prova durur. Eksik kayıt üretilmez. |
 
 ## 6. Uygulama mimarisi
 
@@ -151,12 +141,12 @@ Tahmin, tam zamanlı bir geliştirici ve gerektiğinde PostgreSQL yöneticisi de
 | 0 · Teknik deneme | 3–5 | Sentetik PostgreSQL 16 + PostGIS yedeğinden bir tablo ve bir şema yeni adlarla test hedefine yüklenir. Bağımlılıklar, satır sayıları, süre ve en yüksek disk kullanımı kaydedilir. |
 | 1 · Katalog | 4–6 | Compose, oturum, roller, depolama profilleri, tarayıcı ve katalog ekranı çalışır. Sentetik katalog beklenen nesneleri içerir. |
 | 2 · Hedef ve plan | 4–6 | Bağlantı profilleri, yetki denetimi, seçim ekranı, ad eşleme ve çakışma raporu hazırdır. Hedefe yazmadan plan üretilebilir. |
-| 3 · Tablo aktarımı | 6–9 | Tek tablo, PostGIS sütunu, bağlı indeks ve sequence ile yeni ada taşınır. Prova, onay, iptal ve geri alma testleri geçer. |
-| 4 · Şema aktarımı | 5–8 | Şema bütünlüğü, görünüm ve fonksiyon bağımlılıkları sınanır. Belirsiz referans veya eksik nesne işlemi durdurur. |
+| 3 · Tablo aktarımı | 6–9 | Tablo, veri tipleri ve satırlarıyla yeni ada taşınır. Yeni tabloda indeks veya sayaç bulunmaz. |
+| 4 · Şema aktarımı | 5–8 | Şema seçildiğinde tüm tablolar birlikte doğrulanır. Şema içerisindeki diğer nesneler pakete girmez. |
 | 5 · Pilot ve teslim | 4–6 | Hata kurtarma, kaynak limitleri, denetim, kurulum kılavuzu ve kullanıcı kabul testleri tamamlanır. Yetkili test ortamında temsili büyük yedekle prova yapılır. |
 | **Toplam** | **26–40** | **Yaklaşık 5–8 geliştirme haftası.** Altyapı beklemeleri ve sonraki sürüm adayları hariçtir. |
 
-**İlk karar noktası** — Teknik denemede temsili geometri tablosu, aynı şemadaki ikinci kopya ve farklı adla şema aktarımı kanıtlanmadan tam arayüz geliştirmesine geçilmez. Tetikleyicilerin sabit nesne adlarına bağlı olması durumunda hangi işlemlerin destekleneceği örnek bazında kayda geçirilir.
+**İlk karar noktası** — Temsili geometri tablosunu, aynı şemada ikinci kopyayı ve farklı adla çoklu tablo aktarımını doğrula.
 
 ## 9. Kullanıcı kabul testleri
 
@@ -165,10 +155,10 @@ Tahmin, tam zamanlı bir geliştirici ve gerektiğinde PostgreSQL yöneticisi de
 | K01 | Dizin ve alt dizinlerde geçerli, yazılmakta olan, bozuk ve tanınmayan dosyalar | Tüm dosyalar ayrı durumlarla görünür. Yalnızca uygun olanlar seçilebilir. |
 | K02 | Sentetik yedeğin tekrar taranması | Tanımlar, veri girdileri ve eklenti kayıtları ayrılır. Metadata ikinci yedek oluşturmaz. |
 | K03 | Aynı adlı iki tablo, Türkçe karakterler, büyük harf ve boşluk | Seçilen nesne kesin olarak eşleşir. Diğer tabloya ait veri taşınmaz. |
-| K04 | Farklı sunucu, veritabanı, şema ve tablo adı | Doğru hedefte yeni tablo oluşur. Sentetik kaynakla satır içeriği, tipler, anahtarlar, indeksler ve sonraki kimlik değeri eşleşir. |
-| K05 | Şemayı yeni adla yükleme ve yalnızca yapı seçimi | Şema kapsamı eksiksizdir. Yapı modunda kullanıcı tabloları boştur ve eski sayaç değerleri yüklenmez. |
-| K06 | PostGIS bulunan ve bulunmayan hedefler | Uyumlu hedefte geometri, SRID ve mekânsal indeks korunur. Eksik eklentide yazma başlamaz. |
-| K07 | Dış bağımlılık, sabit şema referansı, mevcut tablo veya ad çakışması | Etkilenen nesne ve gerekçe gösterilir. Mevcut nesneler ve veriler değişmez. |
+| K04 | Farklı sunucu, veritabanı, şema ve tablo adı | Satır içeriği ve tipler eşleşir. Anahtar, kısıt, indeks ve yeni kimlik üreteci oluşmaz. |
+| K05 | Şema seçimi | Yalnızca tablo sütunları ve satırları taşınır. Eksik veri girdisi aktarımı durdurur. |
+| K06 | PostGIS bulunan ve bulunmayan hedefler | Gereken eklenti etkinse geometri ve SRID korunur. Mekânsal indeks oluşturulmaz. |
+| K07 | Mevcut tabloyla ad çakışması | Aktarım başlamaz. Mevcut veriler korunur. |
 | K08 | Onay sonrası değişen paket, hedef veya süresi geçmiş plan | Eski onay reddedilir. Aynı isteğin yinelenmesi ikinci iş başlatmaz. |
 | K09 | Disk dolması, hata, iptal veya bağlantı kesilmesi | Kesin geri alma ile belirsiz sonuç ayırt edilir. Kısmi başarı bildirilmez ve geçici alan temizlenir. |
 | K10 | Yetkisiz kullanıcı, dizin dışına bağlantı ve gizli bilgi içeren hata | Erişim engellenir. Günlükte parola, SQL veri satırı veya erişim anahtarı bulunmaz. |

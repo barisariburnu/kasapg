@@ -221,7 +221,7 @@ function SchemaRow({
           >
             <Table2 />
             <span>{t.name}</span>
-            <small>{t.data_id ? "Yapı ve veri" : "Yalnızca yapı"}</small>
+            <small>{t.data_id ? "Veri dahil" : "Veri arşivlenmemiş"}</small>
           </button>
         ))}
     </div>
@@ -381,7 +381,7 @@ function Detail({
         <div className="restore-bar">
           <small className="truncate">
             {selection
-              ? selection.schema.name + (selection.table ? "." + selection.table.name : " · Tüm şema")
+              ? selection.schema.name + (selection.table ? "." + selection.table.name : " · Tüm tablolar")
               : "Şema veya tablo seçin"}
           </small>
           <Button disabled={!selection || loading} onClick={() => selection && onSelect(selection)}>

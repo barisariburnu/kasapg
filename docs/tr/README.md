@@ -6,7 +6,7 @@ Bir AI agent’a kurdurmak için proje dizininde şu talimatı verin.
 
 > AGENTS.md ve docs/agent-install.md dosyalarını oku. KasaPG’yi yalnızca yerel erişime aç, servisleri doğrula ve ilk giriş için adresi paylaş. Parolayı ben gireceğim. Gerçek yedeklere veya hedeflere bağlanma.
 
-KasaPG, Databasus tarafından alınmış PostgreSQL yedeklerinden tek tablo veya şema kurtarmak için Türkçe bir web uygulamasıdır. Kaynak aynı makinede veya SSH üzerinden erişilen ayrı bir sunucuda bulunabilir. Windows, Linux ve macOS üzerinde Linux konteynerleriyle çalışacak şekilde tasarlanmıştır.
+KasaPG, Databasus tarafından alınmış PostgreSQL yedeklerinden tek tablonun veya bir şemadaki tüm tabloların satırlarını kopyalamak için Türkçe bir web uygulamasıdır. Kaynak aynı makinede veya SSH üzerinden erişilen ayrı bir sunucuda bulunabilir. Windows, Linux ve macOS üzerinde Linux konteynerleriyle çalışacak şekilde tasarlanmıştır.
 
 **Durum** — Tek operatörlü pilot. Yalnızca güvenilen arşivlerle, kontrollü bir test ortamında kullanın. Proje paketinde gerçek yapılandırma ve yedekler bulunmamalıdır.
 
@@ -43,15 +43,13 @@ Geçerli bir TLS sertifikası kullanın. Yönetim panelini güvenilir iç ağla 
 
 Hedef düzenlerken boş parola mevcut değeri korur. Bağlantı adresi, kullanıcı, veritabanı veya TLS ayarları değişirse parola yeniden istenir. Kayıtlı parola arayüze dönmez. Kullanılan profili silmeden önce kaynakla ilişkisini kaldırın. Profil değişiklikleri bekleyen onayları geçersiz kılar.
 
-## Tek tablo kurtarma
+## Tablo verilerini kopyalama
 
-Tek tablo seçiminde yalnızca ilgili tanımlar, tablo verisi, desteklenen kısıtlar, indeksler ve bağlı sayaçlar hazırlanır. Eşleşen yabancı anahtarlar veya tetikleyiciler varsa **Bağımsız tablo kopyası** bölümünde adetlerini kontrol edin. Bunların aktarılmamasını kabul ediyorsanız kutuyu işaretleyip prova başlatın. Kopyada uygulama mantığı ve ilişkisel denetimler eksik olabilir. Eksiksiz davranış gerekiyorsa bu seçeneği kullanmayın. Onay ekranında kapsamı tekrar kontrol edin.
+Tablo seçerseniz adını değiştirebilirsiniz. Şema seçerseniz içindeki tablolar kendi adlarıyla hedef şemaya kopyalanır. Hedef şema yoksa oluşturulur. Mevcut bir tabloyla ad çakışması tüm aktarımı durdurur.
 
-**Fonksiyonlar ve CHECK kuralları.** KasaPG tek tabloda seçilen tanımların bağlı olduğu fonksiyonları, tüm şemada şemanın fonksiyonlarını ve katalogda görünen ek fonksiyon bağımlılıklarını paketler. `CHECK` kuralları korunur. Başka bir şemadaki yardımcı fonksiyon kendi şema adını korur. Prova sonucunda oluşturulacak şemaları ve fonksiyon imzalarını inceleyin. Aktarım tüm plan için **Onayla ve hedefe yükle** düğmesiyle başlar. Fonksiyonlar hedefte kod çalıştırabildiği için yalnızca güvendiğiniz yedekleri kullanın.
+Yeni tablolar yalnızca sütun adlarını, veri tiplerini ve arşivde kayıtlı değerleri içerir. `serial` ve `identity` numaraları korunur. Sonraki eklemelerde otomatik numara üretilmez. Birincil ve yabancı anahtarlar, `UNIQUE`, `CHECK`, `NOT NULL`, varsayılanlar, sayaçlar, indeksler, tetikleyiciler, kurallar, görünümler ve fonksiyonlar taşınmaz. Kaynağın erişim yetkileri ve satır güvenliği ilkeleri de kopyalanmaz. Hedef şemanın erişim izinlerini kontrol edin.
 
-KasaPG, çağıran kullanıcının yetkileriyle çalışan SQL ve PL/pgSQL fonksiyonlarını destekler. Aynı şema, ad, argüman tipleri ve PostgreSQL tanımı eşleştiğinde mevcut fonksiyon kullanılır. Sahibi, yetkileri ve açıklaması korunur. Farklı tanım veya beklenmeyen imza varsa işlem durur. `SECURITY DEFINER` ve çözülemeyen bağımlılıklar aktarımı engeller. Metin içindeki sorguların tüm bağımlılıkları PostgreSQL kataloğunda görünmez. Fonksiyon gövdesinde eski şema adına bağlı başvurular varsa kaynak şema adını koruyun. Yalnızca yapı provası satır doğrulamasını sınamaz.
-
-**Şemalar arası ilişkiler.** Tüm şema provası diğer şemalara başvuran yabancı anahtarlar için hedefteki tabloyu, yerleşik tiplerden oluşan benzersiz anahtarları ve `REFERENCES` yetkisini denetler. Hedefteki satırların eşleşmesi aktarım işlemi içinde doğrulanır. Eşleşme başarısızsa işlem geri alınır. Bağımsız bir kopya yeterliyse yalnızca dış yabancı anahtarları hariç tutabilirsiniz. Şema içi ilişkiler korunur.
+Boş bir tablo sıfır satırla kopyalanabilir. Veri girdisi olmayan tabloda işlem durur. PostgreSQL 16, hesaplanan sütunların değerlerini arşiv satırına yazmaz. Bu sütunlar varsa KasaPG yeni değer üretmeden işlemi durdurur.
 
 Hedefte PostGIS yoksa seçilen paket önce PostGIS olmadan sınanır. Aynı paket yalnızca PostGIS ile başarılı oluyorsa hedef yöneticisi ilgili veritabanında eklentiyi hazırlamalıdır. KasaPG hedefte eklenti kurmaz. [Sorun giderme](../troubleshooting.md) adımlarını inceleyin.
 
@@ -61,7 +59,7 @@ Hedefte PostGIS yoksa seçilen paket önce PostGIS olmadan sınanır. Aynı pake
 - **Sertifika ve sunucu adını doğrula** tercih edilen ayardır. Sertifikayla eşleşen sunucu adını ve gerekiyorsa CA dosyasını seçin. **Şifreli bağlantı** seçeneği sunucu adını doğrulamaz.
 - Hedef rolüne oturum açma ve ilgili veritabanına bağlanma yetkileri verin. Mevcut şemada yeni tablo için şemada `USAGE` ve `CREATE`, yeni şema için veritabanında `CREATE` gerekir. Hedefte gereken eklentileri önceden hazırlayın.
 - Son onay ekranında sunucu, kullanıcı, veritabanı ve kapsamı doğrulayın. Süper kullanıcı rolü geniş yetkilere sahiptir.
-- Rol veya fonksiyon tanımı değişirse yeniden prova gerekir. Mevcut tabloların üzerine yazılmaz. Tüm şema aktarımı için yeni bir şema seçin. Yalnızca eşleşen fonksiyonların bulunduğu ve tablo, görünüm veya sayaç içermeyen hedef şema da kullanılabilir.
+- Hedef rolü değişirse yeniden prova gerekir. Mevcut şemada yalnızca yeni tablolar oluşturulur.
 
 ## Docker’ın dosya erişimi
 
@@ -96,8 +94,8 @@ Hazırlık servisi için `KASAPG_STAGE_IMAGE` ile mevcut bir PostgreSQL 16 ve Po
 
 ## Pilot sınırları
 
-- PostgreSQL 16 CUSTOM arşivinden PostgreSQL 16 hedefine, bir şema veya bir tablo. Tam şema için yeni ad gerekir. Yalnızca yapı ve yapı ile veri seçenekleri vardır.
-- Seçilen nesnelerin tanımları geçici veritabanında hazırlanır. Başka şemalara bağlı tanımlar, fonksiyonlar, desteklenmeyen adlar, RLS, bölümleme, büyük nesneler ve karmaşık bağımlılıklar işi engelleyebilir. Filtrelenen liste bağımlılıkların eksiksiz taşınacağını garanti etmez. PostGIS gereksinimi seçilen paketin provasıyla sınanır. Arşivde başka bir tablonun geometri içermesi tek başına engel oluşturmaz.
+- PostgreSQL 16 CUSTOM arşivinden PostgreSQL 16 hedefine tek tablo veya bir şemanın tüm tabloları kopyalanabilir.
+- Desteklenmeyen adlar, hazırlık ortamında bulunmayan özel sütun tipleri, kalıtım ve bölümleme aktarımı engelleyebilir. PostGIS yalnızca seçilen tablolar gerektiriyorsa hedefte etkin olmalıdır.
 - Tek etkin oturum ve tek arka plan işi vardır. Kalıcı iş kuyruğu, iş iptali, çok kullanıcılı roller, ikinci onay, uzun süreli denetim ve otomatik kesinti kurtarması henüz yoktur. Tarayıcının kapatılması çalışan işi durdurmaz. Yeniden başlatmada bekleyen planlar geçersiz olur.
 - Çalışma alanı ayrı bir Docker birimidir. Açılmış yedek ve SQL dosyaları geçici olarak burada bulunabilir. Şifreli disk kullanın. Normal akışta dosyalar temizlenir. Ani kapanma sonrasında çalışma alanını ve hazırlık sunucusunu yetkili yönetici kontrol etmelidir. İş geçmişi yalnızca işlem türü, zaman ve sonucu saklar.
 - KasaPG bir arşiv güvenlik tarayıcısı değildir. Kaynağı doğrulanmamış yedekleri çalıştırmayın. Üretime açmadan önce [proje planındaki](PROJE_PLANI.md) işletim ve güvenlik kabul ölçütlerini tamamlayın.
