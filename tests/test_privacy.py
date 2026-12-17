@@ -17,7 +17,7 @@ class ProjectPrivacy(unittest.TestCase):
             r"(?i)[a-z0-9_-]+-\d{8}-\d{6}-[0-9a-f-]{36}",
             r"(?i)\b[a-z0-9_-]+_backup_\d{4}-\d{2}-\d{2}",
         ]
-        for glob in ("*.md", "docs/*.md", "kasapg/*.py", "kasapg/static/*.html", "kasapg/static/*.svg",
+        for glob in ("*.md", "docs/**/*.md", ".github/**/*.md", ".github/workflows/*.yml", "NOTICE", "kasapg/*.py", "kasapg/static/*.html", "kasapg/static/*.svg",
                      "frontend/*.json", "frontend/*.ts", "frontend/src/**/*.ts",
                      "frontend/src/**/*.tsx", "frontend/src/**/*.css", "tests/*.py",
                      "*.yaml", "tests/*.yaml", "Dockerfile", "*.txt", ".gitignore", ".dockerignore"):

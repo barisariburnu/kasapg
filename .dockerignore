@@ -1,5 +1,7 @@
 **
 !requirements.txt
+!LICENSE
+!NOTICE
 !kasapg/*.py
 !kasapg/static/index.html
 !kasapg/static/logo.svg

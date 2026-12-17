@@ -41,4 +41,4 @@ docker compose ps
 1. Git kullanılıyorsa `git status --short`, `git diff --check` ve `git diff --cached --name-only` ile kapsamı inceleyin. Yeni bir kaynak dosyası görünmüyorsa izin listelerini bilinçli güncelleyin. Daha önce izlenen dosyalar ignore kurallarından etkilenmez.
 2. Ham çalışma dizinini paylaşmayın. Sadece incelenmiş proje dosyalarını paketleyin. Özel ayarlar, test çıktıları, bağımlılıklar, günlükler, arşivler ve kullanıcıya ait yerel dosyalar paketin dışında kalır.
 3. Belgeleri ve test verilerini tümüyle sentetik tutun. Bir olayı anlatırken gerçek ortamdan alınan isimleri veya sayıları kullanmayın. Denetim sonuçlarında hassas değeri tekrar yazmayın.
-4. Test kapsamı ve başarısızlıkları açıkça bildirin. Bekleyen işler için [proje planına](../PROJE_PLANI.md), mevcut sınırlamalar için [README](../README.md) dosyasına bakın.
+4. Test kapsamı ve başarısızlıkları açıkça bildirin. Bekleyen işler için [proje planına](PROJE_PLANI.md), mevcut sınırlamalar için [README](README.md) dosyasına bakın.

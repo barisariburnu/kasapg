@@ -19,7 +19,7 @@
 1. `scan` her etkin depolama alanını kendi zaman aralığında, alt dizin ve bekleme ayarlarıyla tarar. Elle tarama tüm etkin alanları kapsar. Bir yedek ve yan dosyası tek kayıt olur. Dosya kimliği depolama kimliği ile göreli yolun özetidir. Kaynak profili, depolama ve yedek etiketi ikilisiyle eşleşir. Bir alanın hatası diğer alanların sonuçlarını silmez. Boyut, değiştirilme zamanı ve metadata özeti değişiklik kontrolünde kullanılır. Bunlar kaynak güvenilirliğinin kanıtı değildir.
 2. `archive` seçilen yerel açık arşivi listelerken yerinde okur. Uzak veya şifreli arşivi sınırlı bir geçici alanda hazırlar. AES-GCM parça doğrulaması başarısız olursa çıktı kullanılmaz. Kaynak dosyayı yerinde değiştiren bir üretici yerine atomik yayımlama tercih edilmelidir.
 3. `inspect` arşiv listesinden şema ve tablo kimliklerini, veri girdilerini ve tanım eşleşmelerini çıkarır. TOC metni belirsizse otomatik aktarım engellenir. Veri girdisinin varlığı satır sayısını kanıtlamaz.
-4. `prepare` seçimi tekrar kontrol eder. Hedefte yalnızca ön kontrol yapar. Unix soketi üzerinden ağdan yalıtılmış hazırlık sunucusunda geçici veritabanı oluşturur, şema tanımlarını ve seçilen veriyi yükler, adları SQL tanımlayıcılarıyla eşler ve paket üretir. İkinci geçici veritabanındaki prova satır sayılarını karşılaştırır.
+4. `prepare` seçimi tekrar kontrol eder. Hedefte yalnızca ön kontrol yapar. Unix soketi üzerinden ağdan yalıtılmış hazırlık sunucusunda geçici veritabanı oluşturur, tek tabloda kimliklere göre süzülmüş tanımları, şema seçiminde şema tanımlarını ve seçilen veriyi yükler, adları SQL tanımlayıcılarıyla eşler ve paket üretir. İkinci geçici veritabanındaki prova satır sayılarını karşılaştırır.
 5. `apply` tek kullanımlık plan ve paket özetini kontrol eder. Hedefte nesneleri tek işlemde oluşturur ve işlem kapanmadan satır sayılarını karşılaştırır. Bağlantı kaybında kesin başarı veya geri alma varsayılmaz.
 6. Geçici dizin iş bittiğinde veya plan süresi dolduğunda temizlenir. Yeni prova önceki planı geçersiz kılar. Kalıcı geçmişe seçilen nesneler, bağlantılar, paket özeti ve onay belirteci yazılmaz.
 
@@ -34,7 +34,7 @@
 | `POST /api/profiles/test` | Hedef için `schemas`, `tls_supported` ve `superuser` veya depolama alanındaki gruplar |
 | `POST /api/profiles/{id}/delete` | İlişkisiz kaydı siler. Yedeklere ve hedef nesnelere dokunmaz. |
 | `GET /api/catalog/{id}`, `POST /api/catalog/{id}` | Bellekteki içerik veya okuma işi |
-| `POST /api/plans` | Yedek, şema ve tablo kimlikleriyle prova işi |
+| `POST /api/plans` | Kimliklerle prova. Tablodaki tetikleyici ve yabancı anahtarların dışlanması için açık `standalone` onayı gerekir. Plan `omitted` alanında adetleri döndürür. |
 | `POST /api/plans/{token}/approve` | Tek kullanımlık aktarım onayı. Süper kullanıcı için `confirm_superuser` alanı mantıksal `true` olmalı. |
 | `GET /api/jobs/{id}`, `GET /api/history` | Anlık iş durumu veya son 100 özet |
 

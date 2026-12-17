@@ -42,6 +42,12 @@ Bazı hedeflerde yalnızca yönetici hesabı kullanılabilir. Süper kullanıcı
 
 TLS desteği test ve kayıt sırasında ayrı, kimlik bilgisi içermeyen PostgreSQL SSLRequest ile belirlenir. Bu işlem bir ek bağlantı gerektirir. TLS seçimi otomatik düşürülmez. Hata ayrıntıları bilinen kategorilerle sınırlanır. Çok kullanıcılı yetkilendirmeye geçilirse süper kullanıcı profillerinin kullanımı ayrıca kısıtlanmalıdır.
 
+## 010 · Seçim düzeyinde bağımlılık denetimi
+
+Tek tablo yüklemesi için arşivdeki sayısal nesne kimliklerinden sıralı tanım listesi oluşturulur. İlgisiz görünümler ve tablolar hazırlığa alınmaz. Tetikleyicilerin ve yabancı anahtarların dışlanması kullanıcı onayı gerektirir. Tam şema yüklemesinde bu seçenek kullanılmaz.
+
+PostGIS arşivde yer alsa bile hedefte eksikse önce seçilen paket eklentisiz denenir. Hata sonrasında temiz ve PostGIS etkin bir prova ortamında başarı sağlanırsa eksik eklenti bildirimi gösterilir. İki prova da başarısız olursa ilk hata korunur. Ek maliyet başarısız paketlerde ikinci bir geçici veritabanıdır.
+
 ## Yeni karar eklemek
 
 Sonraki numarayı, problemi, kararı, bedelini ve yeniden değerlendirme koşulunu ekle. Bir karar değiştiğinde önceki kaydı tarih ve yeni kayıt bağlantısıyla işaretle.

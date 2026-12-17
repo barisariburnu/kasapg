@@ -1,87 +1,47 @@
 # KasaPG
 
-KasaPG, Databasus tarafından alınmış PostgreSQL yedeklerinden tek tablo veya şema kurtarmak için Türkçe bir web uygulamasıdır. Kaynak aynı makinede veya SSH üzerinden erişilen ayrı bir sunucuda bulunabilir. Windows, Linux ve macOS üzerinde Linux konteynerleriyle çalışacak şekilde tasarlanmıştır.
+[**Türkçe kullanım kılavuzu**](docs/tr/README.md) · [Install with an AI agent](docs/agent-install.md) · [Troubleshooting](docs/troubleshooting.md) · [Contributing](CONTRIBUTING.md)
 
-**Durum** — Tek operatörlü pilot. Yalnızca güvenilen arşivlerle, kontrollü bir test ortamında kullanın. Proje paketinde gerçek yapılandırma ve yedekler bulunmamalıdır.
+KasaPG recovers one table or schema from a PostgreSQL 16 custom archive, including supported encrypted Databasus backups. Browse a local folder or SFTP source, inspect metadata, choose new destination names and rehearse the selection before approving a transfer.
 
-## İlk çalıştırma
+The web interface is in Turkish. This single-operator pilot uses an isolated PostgreSQL staging service and a separate destination database. **Only use trusted archives.** Restore operations can execute code from the source. Keep the panel private.
 
-Linux konteynerleri destekleyen Docker Compose ile proje kökünde çalıştırın. Ek Compose dosyası veya `.env` gerekmez.
+## Quick start
+
+From a clean checkout with a running Docker engine, Linux containers and Docker Compose v2 with `--wait` support, run
 
 ```sh
+docker compose config --quiet
 docker compose up -d --build --wait
+docker compose exec -T web /opt/venv/bin/python -m kasapg.verify
 ```
 
-[Yerel paneli açın](http://127.0.0.1:8080). İlk açılışta en az 16 karakterli benzersiz bir parola oluşturun. İlk kurulumu güvenilir bir bilgisayarda hemen tamamlayın. Uygulama yalnızca yerel arabirimde yayımlanır. Uzak sunucuya kurduysanız panele SSH tüneliyle erişin. Paneli doğrudan internete açmayın.
+Open [the local panel](http://127.0.0.1:8080/) and set a unique password of at least 16 characters. The first local visitor can enroll. Use a trusted host. Docker builds the UI and installs the server dependencies. The default installation starts with empty volumes and needs no `.env` file.
 
-`docker compose stop` ile durdurun, `docker compose start` ile yeniden başlatın. Kalıcı birimleri koruyun. `down -v` profil kayıtlarını, anahtarları ve Docker birimlerindeki verileri silebilir.
+For an agent-assisted installation, open the cloned repository in your agent and send this prompt.
 
-## HTTPS altında yayın
+> Read AGENTS.md and docs/agent-install.md. Install KasaPG locally with Docker Compose, verify it and give me the loopback URL. I will set the password. Do not connect to external databases or real backups.
 
-İlk parolayı önce yerel panelden veya SSH tüneli üzerinden oluşturun. Aynı uygulama kök adreste ve `/kasapg/` altında çalışabilir. TLS geçidinde `/kasapg` yolunu `/kasapg/` yoluna yönlendirin. İstekleri iletirken öneki kaldırın, gerçek alan adını `Host` olarak koruyun ve `X-Forwarded-Prefix` değerini geçitte sabit olarak `/kasapg` yapın. Bu ayarda KasaPG oturum çerezi sadece HTTPS üzerinden ve yalnızca bu alt yola gönderilir.
+## Recover a table
 
-Geçerli bir TLS sertifikası kullanın. Yönetim panelini güvenilir iç ağla sınırlandırın. Dışarıdan ilk kurulum isteğini engelleyin, giriş hızını sınırlayın ve onay adreslerini erişim günlüklerine yazmayın. Dağıtımdan sonra oturumsuz katalog isteğinin 401 verdiğini, sayfa ve statik dosyaların doğru yoldan yüklendiğini kontrol edin.
+1. Choose **Yedek kaynakları → Yedek kaynağı ekle**. Set up a local directory or SFTP source. For a host folder, configure the read-only mount before starting Compose. See [installation and mounts](docs/agent-install.md).
+2. Add an existing PostgreSQL 16 database under **Hedef veritabanları**. Prefer a dedicated, limited role and verified TLS. You can associate a default target with each source database.
+3. Open **Yedekler**, choose an archive and select the table under **İçerik**. Choose **Geri yüklemeyi planla** and check the target names. Existing objects cannot be overwritten.
+4. **Prova başlat** runs a rehearsal in disposable staging databases. Check the destination, row counts and any omissions. **Onayla ve hedefe yükle** writes to the target. Approval expires in 15 minutes and is single use.
 
-## Yönetim paneli
+For a whole schema, choose a new schema name. For structure only, select **Yalnızca yapı**. An independent table copy omits triggers and foreign keys only with explicit consent. See [PostGIS and dependency limits](docs/troubleshooting.md).
 
-**Yedekler** ekranında üst menüden kaynağı seçin. Tarih, veritabanı ve arama filtreleri arşiv listesini daraltır. Özet kartları listedeki yedeklerin sayısını, boyutunu ve şifreleme oranını gösterir. **İçerik** sekmesinde şema veya tablo arayın. **Dosya bilgileri** sekmesinde arşiv ayrıntılarını inceleyin.
+## Operations
 
-`Ctrl+K` veya `⌘K` ile sayfalara ve etkin kaynaklara erişin. Üst menüdeki tema düğmesi tercihinizi bu tarayıcıda saklar. Mobilde sol menü üst çubuktan açılır. Docker, shadcn tabanlı arayüzü derler ve yazı tipleriyle birlikte sunar.
+`docker compose stop` and `docker compose start` preserve volumes. Secure the encrypted profile store and its key separately. Removing volumes can permanently destroy access. Review the [security policy](SECURITY.md) before connecting a real source. The [Turkish operator guide](docs/tr/README.md) covers SSH, HTTPS subpaths and external key storage.
 
-## Profiller
+| Location | Contents |
+| --- | --- |
+| [kasapg](kasapg/) | FastAPI service, catalog, profiles, staging, restore and installation checks |
+| [frontend](frontend/) | React, TypeScript and shadcn UI |
+| [tests](tests/) | Unit tests and disposable PostgreSQL/PostGIS integration stack |
+| [docs](docs/) | Agent setup, troubleshooting and [Turkish architecture notes](docs/tr/MIMARI.md) |
 
-1. **Profiller → Yedek kaynakları → Yedek kaynağı ekle** ile yerel veya SFTP erişimi seçin. Her alanın dizini, alt dizin seçimi, tarama aralığı ve yeni dosyalar için bekleme süresi ayrıdır. Varsayılan aralık 300 saniye, bekleme 60 saniyedir. Bekleme, dosyanın eksiksiz olduğunu kanıtlamaz. **Bağlantıyı test et** ile bulunan dosya sayısını kontrol edin.
-2. **Profiller → Hedef veritabanları** ekranında mevcut bir PostgreSQL 16 veritabanını kaydedin. Tercihen sınırlı yetkili bir rol kullanın. Süper kullanıcı ile kaydetmek ve aktarım yapmak ayrı onay gerektirir. Uzak bağlantılarda sertifika ve sunucu adı doğrulamasını açık tutun. Bağlantıyı sınayarak yazılabilir şemaları görün ve isterseniz varsayılan şemayı seçin.
-3. **Yedek kaynakları** sekmesinde bir klasörün yanındaki **Veritabanı eşle** ile bulunan gruba görünen ad ve varsayılan hedef atayabilirsiniz. Eşleme isteğe bağlıdır. Bir depolamada birden fazla veritabanı bulunabilir. Eşlenmeyen yedekler de **Yedekler** ekranında görünür.
-4. **Yedekler** ekranında yedeği seçin. Yerel arşivlerin içeriği otomatik okunur. SFTP yedeklerinde **İçeriği aç** ile indirmeyi başlatın. Şifreli yedeklerde çözme işlemi bitince listeden şemayı veya tabloyu seçin. **Geri yüklemeyi planla** ile hedefi, yeni adı ve veri kapsamını kontrol edin. Hedefi değiştirebilir veya buradan yeni bir hedef ekleyebilirsiniz. **Prova başlat** seçeneği hedefe yazmaz. Sonucu ve satır sayılarını kontrol ettikten sonra aktarımı onaylayın. Onay 15 dakika geçerlidir ve tek kullanımlıktır.
+## License
 
-Hedef düzenlerken boş parola mevcut değeri korur. Bağlantı adresi, kullanıcı, veritabanı veya TLS ayarları değişirse parola yeniden istenir. Kayıtlı parola arayüze dönmez. Kullanılan profili silmeden önce kaynakla ilişkisini kaldırın. Profil değişiklikleri bekleyen onayları geçersiz kılar.
-
-## Hedef yetkisi ve TLS
-
-- **Bağlantıyı test et** ve **Kaydet** önce hedefe parolasız bir PostgreSQL TLS isteği gönderir. TLS desteği yoksa şifreli seçenekler bağlantıyı durdurur. Uygulama kendiliğinden şifresiz moda geçmez. **Kapalı** seçeneğiyle bağlantı ve aktarılan veriler şifrelenmez. Bunu yalnızca izole test ağında kullanın.
-- **Sertifika ve sunucu adını doğrula** tercih edilen ayardır. Sertifikayla eşleşen sunucu adını ve gerekiyorsa CA dosyasını seçin. **Şifreli bağlantı** seçeneği sunucu adını doğrulamaz.
-- Hedef rolüne oturum açma ve ilgili veritabanına bağlanma yetkileri verin. Mevcut şemada yeni tablo için şemada `USAGE` ve `CREATE`, yeni şema için veritabanında `CREATE` gerekir. Hedefte gereken eklentileri önceden hazırlayın.
-- Rol adı ne olursa olsun PostgreSQL süper kullanıcı yetkisi bildirirse, profil kaydı için uyarıyı okuyup kutuyu işaretleyin. Her aktarımda prova sonucundaki sunucu, kullanıcı, veritabanı ve nesneyi doğrulayıp ayrıca onaylayın. Bu rol tüm veritabanlarında geniş yetkilere sahiptir. Güvenilmeyen yedekleri kullanmayın.
-- Aktarım öncesinde rolün yetkisi değişirse yeniden prova gerekir. Süper kullanıcı onayı mevcut tabloların üzerine yazmaya veya mevcut şemaya tam şema yüklemeye izin vermez.
-
-## Docker’ın dosya erişimi
-
-Varsayılan kurulum iki boş Docker birimi bağlar. Konteynerin ana makinedeki dosyalara erişmesi gerekiyorsa yalnızca gerekli dizinleri proje dışında hazırlayın. Aşağıdaki isteğe bağlı değerler sadece Docker'ın hangi dizinleri salt okunur bağlayacağını belirler. Bunları kabukta tanımlayıp aynı `up` komutunu çalıştırın. Sonraki `up` çağrılarında aynı yolları kullanın.
-
-| Docker değişkeni | Konteynerdeki dizin | Kullanım |
-|---|---|---|
-| `KASAPG_BACKUPS` | `/backups` | Yerel yedeklerin mutlak kök yolu. Profilde kök için alanı boş bırakın veya göreli alt dizin yazın. |
-| `KASAPG_PRIVATE` | `/run/private` | Yalnızca KasaPG’ye ayrılmış, erişimi sınırlı özel dosyaların mutlak kök yolu. |
-
-- **Aynı sunucuda** Yerel seçin ve bağlanan kökün tamamını taramak için dizini boş bırakın. SSH anahtarı gerekmez. Tarama sıklığı ve alt klasör seçimi **Tarama ve şifreleme ayarları** içindedir.
-- **SFTP** için uzak dizini ve salt okunur hesabı girin. **SSH özel anahtar dosyası** alanından bu iş için ayrılmış parolasız OpenSSH veya PEM özel anahtarını seçin (en fazla 32 KB). Sunucu yöneticisinin güvenilir bir kanaldan sağladığı SHA256 sunucu parmak izini girin. Kullanıcının anahtar parmak izi burada geçerli değildir. Bağlantıyı sınayın, sonra kaydedin. Yalnızca yerel paneli, SSH tünelini veya güvenilir HTTPS bağlantısını kullanın.
-- Dosya yüklemeden çalışmak için sunucunun özel dizininde `ssh/` altında anahtar ve `known_hosts` içinde doğrulanmış sunucu kaydı sağlayın. Anahtarı listeden seçerseniz parmak izini boş bırakabilirsiniz. Yüklenen SSH anahtarı hedef parolaları gibi şifreli profil deposunda kalır. Sunucu, port, kullanıcı veya parmak izi değiştiğinde tekrar seçilmelidir.
-- **Şifreli Databasus yedekleri** anahtarsız listelenebilir. İçerik için yetkili anahtarı özel dizindeki `databasus/` klasöründen seçin. **Özel sertifika otoriteleri** için `ca/` kullanın. Databasus anahtarını yalnızca sunucuda tutun.
-- Uzantısız dosya ile aynı adın sonuna eklenen `.metadata` tek kayıt olur. Eksik veya uyumsuz dosyalar nedenleriyle gösterilir. Uzak arşivin tamamı içerik açıldığında ve prova sırasında okunur. Kopya, SQL çıktısı, paket ve hazırlık veritabanları için disk alanı ayırın.
-
-## Kalıcı kayıtlar ve geçiş
-
-Profiller AES-256-GCM ile şifrelenir. Şifreli kayıtlar `scratch`, otomatik üretilen anahtar ve tuzlanmış scrypt parola doğrulayıcısı `profile_keys` biriminde saklanır. Birimleri ayrı ve erişim denetimli yedekleyin. Anahtar kaybı profil kayıtlarını kullanılamaz hâle getirir.
-
-İsteğe bağlı harici anahtar için özel dizinde `profile_key` (32 rastgele bayt), harici profil veritabanı için `profile_database` (tek satırlık libpq bağlantı tanımı) kullanılabilir. Uygulama veritabanında ayrı bir role ve `kasapg_profiles` tablosuna ihtiyaç vardır. Uygulama yetkisi varsa tabloyu oluşturur. Depolama yöntemi değiştiğinde otomatik taşıma yapılmaz.
-
-**Önceki sürümden geçişte** mevcut birimleri ve harici anahtarınızı koruyun. Varsa harici profil deposunu ve aynı anahtarı ilk başlatmadan önce yukarıdaki adlarla bağlayın. Eski ortam değişkenleriyle veya JSON dosyasıyla tanımlanmış bağlantılar otomatik aktarılmaz. Bunları panelden kaydedin. Önceden kaydedilmiş profillerde SSH anahtarını, şifre çözme anahtarını ve özel sertifikayı yeniden seçin.
-
-## Hazırlık ve test
-
-Compose ağ erişimi kapalı PostgreSQL 16 ve PostGIS hazırlık servisini otomatik başlatır. Web uygulaması yalnızca yerel Unix soketiyle bağlanır. Hedef ayrı bir PostgreSQL sunucusudur.
-
-Hazırlık servisi için `KASAPG_STAGE_IMAGE` ile mevcut bir PostgreSQL 16 ve PostGIS imajını seçebilirsiniz. İmaj, resmi giriş betiği, Bash, OpenSSL ve web kullanıcısıyla aynı sayısal kimliğe sahip postgres hesabını sağlamalıdır. Yalnızca imaj paylaşılır. Hazırlık verileri ayrı `stage_data` birimindedir. Canlı veritabanının veri dizinini bağlamayın. Servisler yeniden başlatma sonrasında otomatik açılır.
-
-Önceden derlenmiş web ve hazırlık imajları makinedeyse `docker compose up -d --no-build --pull never --wait` kullanabilirsiniz. Yeni dağıtımlarda aynı dizin ve imaj seçimlerini koruyun. `tests/compose.yaml` yalnızca otomatik entegrasyon testlerine aittir.
-
-## Pilot sınırları
-
-- PostgreSQL 16 CUSTOM arşivinden PostgreSQL 16 hedefine, bir şema veya bir tablo. Tam şema için yeni ad gerekir. Yalnızca yapı ve yapı ile veri seçenekleri vardır.
-- Seçilen şemanın tanımları geçici veritabanında hazırlanır. Başka şemalara bağlı tanımlar, fonksiyonlar, desteklenmeyen adlar, RLS, bölümleme, büyük nesneler ve karmaşık bağımlılıklar işi engelleyebilir. Filtrelenen liste bağımlılıkların eksiksiz taşınacağını garanti etmez. PostGIS arşivlerinde hedefte de PostGIS aranır.
-- Tek etkin oturum ve tek arka plan işi vardır. Kalıcı iş kuyruğu, iş iptali, çok kullanıcılı roller, ikinci onay, uzun süreli denetim ve otomatik kesinti kurtarması henüz yoktur. Tarayıcının kapatılması çalışan işi durdurmaz. Yeniden başlatmada bekleyen planlar geçersiz olur.
-- Çalışma alanı ayrı bir Docker birimidir. Açılmış yedek ve SQL dosyaları geçici olarak burada bulunabilir. Şifreli disk kullanın. Normal akışta dosyalar temizlenir. Ani kapanma sonrasında çalışma alanını ve hazırlık sunucusunu yetkili yönetici kontrol etmelidir. İş geçmişi yalnızca işlem türü, zaman ve sonucu saklar.
-- KasaPG bir arşiv güvenlik tarayıcısı değildir. Kaynağı doğrulanmamış yedekleri çalıştırmayın. Üretime açmadan önce [proje planındaki](PROJE_PLANI.md) işletim ve güvenlik kabul ölçütlerini tamamlayın.
-
-[Geliştirme rehberi](docs/GELISTIRME.md) · [Mimari](docs/MIMARI.md) · [Karar kayıtları](docs/KARARLAR.md) · [AI ajan rehberi](AGENTS.md)
+KasaPG is distributed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution.
