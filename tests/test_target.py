@@ -82,14 +82,18 @@ class TargetSafety(unittest.TestCase):
             self.assertFalse(self.store.data[key]["enabled"])
 
     def test_approval_must_be_explicit_and_plan_scoped(self):
-        result = dict(superuser=True, schema="example", table="demo")
+        result = dict(superuser=True, schema="example", table="demo", functions=["example.validate(integer)"])
         with patch.dict(app.plans, {"once": (None, result, None, 0, "target")}), \
                 patch.object(app, "submit") as submit:
             with self.assertRaisesRegex(Problem, "onay"):
                 app.approve("once", app.Approval())
+            with self.assertRaisesRegex(Problem, "onay"):
+                app.approve("once", app.Approval(confirm_superuser=True))
+            with self.assertRaisesRegex(Problem, "onay"):
+                app.approve("once", app.Approval(confirm_functions=True))
             submit.assert_not_called()
             self.assertIn("once", app.plans)
-            app.approve("once", app.Approval(confirm_superuser=True))
+            app.approve("once", app.Approval(confirm_superuser=True, confirm_functions=True))
             submit.assert_called_once()
             self.assertNotIn("once", app.plans)
             with self.assertRaises(Problem):

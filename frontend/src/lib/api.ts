@@ -55,7 +55,6 @@ export type Relation = {
   id: string;
   name: string;
   data_id?: string;
-  function_dependencies: number;
   links?: TableLinks | null;
 };
 export type Schema = { id: string; name: string; tables: Relation[] };
@@ -74,7 +73,9 @@ export type Catalog = {
   ambiguous: number;
 };
 export type Plan = {
-  omitted?: (TableLinks & { function_checks?: number }) | null;
+  omitted?: TableLinks | null;
+  functions: string[];
+  new_schemas: string[];
   superuser: boolean;
   user: string;
   token: string;

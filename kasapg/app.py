@@ -384,7 +384,6 @@ class Selection(BaseModel):
     profile: str
     structure: bool = False
     standalone: StrictBool = False
-    omit_function_checks: StrictBool = False
 
 
 @app.post("/api/plans", dependencies=protected)
@@ -408,7 +407,7 @@ def plan(data: Selection):
             expires = time.time()+900
             with lock:
                 plans[token] = tmp, result, target, expires, data.profile
-            return dict(token=token, expires=expires, **result)
+            return dict(token=token, expires=expires, **{k: v for k, v in result.items() if k != "function_names"})
         except Exception:
             tmp.cleanup()
             raise
@@ -416,6 +415,7 @@ def plan(data: Selection):
 
 
 class Approval(BaseModel):
+    confirm_functions: StrictBool = False
     confirm_superuser: StrictBool = False
 
 
@@ -429,11 +429,14 @@ def approve(token: str, approval: Approval):
         tmp, result, target, expires, name = plans[token]
         if result["superuser"] and not approval.confirm_superuser:
             raise Problem("Süper kullanıcı ile aktarım için açık onay gerekiyor.")
+        if result.get("functions") and not approval.confirm_functions:
+            raise Problem("Fonksiyon aktarımı için açık onay gerekiyor.")
         del plans[token]
         def publish():
             with tmp:
                 if time.time() >= expires or resolve_target(name) != target:
                     raise Problem("Planın süresi geçti veya hedef değişti.")
-                postgres.apply(result, Path(tmp.name), target, confirm_superuser=approval.confirm_superuser)
+                postgres.apply(result, Path(tmp.name), target, confirm_superuser=approval.confirm_superuser,
+                               confirm_functions=approval.confirm_functions)
                 return {"rows": result["rows"]}
         return submit(f"Aktarım · {name} / {result['schema']}.{result['table'] or '*'}", publish)

@@ -50,7 +50,13 @@ PostGIS arşivde yer alsa bile hedefte eksikse önce seçilen paket eklentisiz d
 
 ## 011 · Özel fonksiyona bağlı CHECK kısıtları
 
+Bu kararın yerini 2026-12-17 tarihinde 012 numaralı karar aldı.
+
 Tablo tanımı bir özel fonksiyona başvurduğunda tek başına yüklenemeyebilir. Ayrı onayla, yalnızca aynı şemadaki doğrudan fonksiyon bağımlılıkları geçici veritabanında tanımlanır. Veri yüklenmeden önce PostgreSQL kataloğundan doğrulanan ilgili CHECK kısıtları ve fonksiyonlar `RESTRICT` ile kaldırılır. Başka bir bağımlılık varsa prova durur. Kopyada bu denetimler uygulanmaz. Tam doğrulama gerektiğinde fonksiyonun bağımlılıkları ve hedefte çalıştırılma yetkileri ayrıca incelenmelidir.
+
+## 012 · Fonksiyonları kısıtlarla birlikte taşıma
+
+Kısıtların çıkarılması hedefte veri bütünlüğünü zayıflatıyordu. Tek tablo ve tüm şema seçimleri artık aynı arşiv bağımlılıklarını izler. Hazırlıkta seçilen tanımların kullandığı fonksiyonlar ve şema seçiminde şemanın kendi fonksiyonları kurulur. Paket ikinci bir geçici veritabanında sınanır. Fonksiyon imzaları karşılaştırılır. Hedefte kod çalışabileceğinden operatör ayrı onay verir. Aynı adlı mevcut fonksiyonlar korunur. Metin içinde çözülen bağımlılıklar ve eklenti gereksinimleri otomatik aktarımın sınırıdır. Yeni bir dil veya yetki türü eklenmeden önce çalıştırma yetkileri yeniden incelenmelidir.
 
 ## Yeni karar eklemek
 

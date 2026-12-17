@@ -27,13 +27,13 @@ export function Restore({
   const [structure, setStructure] = useState(Boolean(table && !table.data_id));
   const [standalone, setStandalone] = useState(false);
   const links = table?.links;
-  const [omitChecks, setOmitChecks] = useState(false);
-  const hasFunctions = Boolean(table?.function_dependencies);
-  const needsConsent = (!!links && !standalone) || (hasFunctions && !omitChecks);
+  const [functionsConfirmed, confirmFunctions] = useState(false);
+  const needsConsent = !!links && !standalone;
   const [adding, add] = useState(false);
   const [schemas, setSchemas] = useState<string[]>([]);
   const [confirmed, confirmRole] = useState(false);
   const [plan, setPlan] = useState<Plan>();
+  const needsApproval = (plan?.superuser && !confirmed) || (!!plan?.functions.length && !functionsConfirmed);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -42,6 +42,7 @@ export function Restore({
     e.preventDefault();
     if (busy || !profile || needsConsent) return;
     confirmRole(false);
+    confirmFunctions(false);
     setBusy("Prova sürüyor…");
     setError("");
     try {
@@ -55,7 +56,6 @@ export function Restore({
           profile,
           structure,
           standalone,
-          omit_function_checks: omitChecks,
         }),
       );
     } catch (e) {
@@ -65,11 +65,14 @@ export function Restore({
     }
   }
   async function approve() {
-    if (!plan || busy || (plan.superuser && !confirmed)) return;
+    if (!plan || busy || needsApproval) return;
     setBusy("Hedefe aktarılıyor…");
     setError("");
     try {
-      await runJob("api/plans/" + plan.token + "/approve", { confirm_superuser: confirmed });
+      await runJob("api/plans/" + plan.token + "/approve", {
+        confirm_superuser: confirmed,
+        confirm_functions: functionsConfirmed,
+      });
       setDone(true);
     } catch (e) {
       setError(message(e));
@@ -115,10 +118,10 @@ export function Restore({
                     </dd>
                   </>
                 )}
-                {!!plan.omitted?.function_checks && (
+                {plan.new_schemas.length > 0 && (
                   <>
-                    <dt>Dışlanan doğrulamalar</dt>
-                    <dd>{plan.omitted.function_checks} özel fonksiyona bağlı CHECK kısıtı</dd>
+                    <dt>Yeni şemalar</dt>
+                    <dd>{plan.new_schemas.join(", ")}</dd>
                   </>
                 )}
                 <dt>İçerik</dt>
@@ -133,6 +136,37 @@ export function Restore({
                   </>
                 )}
               </dl>
+              {plan.functions.length > 0 && (
+                <div className="privilege-warning">
+                  <strong>
+                    {num(plan.functions.length)} fonksiyon {done ? "aktarıldı" : "aktarılacak"}
+                  </strong>
+                  <div className="max-h-32 overflow-y-auto text-xs [overflow-wrap:anywhere]">
+                    {plan.functions.map((signature) => (
+                      <div key={signature}>
+                        <code>{signature}</code>
+                      </div>
+                    ))}
+                  </div>
+                  {!done && (
+                    <>
+                      <p>
+                        CHECK kısıtları korunur. Fonksiyonlar veri yüklenirken veya daha sonra hedefte
+                        çalışabilir. Yalnızca güvendiğiniz yedekleri onaylayın.
+                      </p>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={functionsConfirmed}
+                          disabled={!!busy}
+                          onChange={(e) => confirmFunctions(e.currentTarget.checked)}
+                        />
+                        Listelenen fonksiyonların hedefte oluşturulmasını onaylıyorum.
+                      </label>
+                    </>
+                  )}
+                </div>
+              )}
               {plan.superuser && !done && (
                 <SuperuserConsent restore checked={confirmed} onChange={confirmRole} disabled={!!busy} />
               )}
@@ -148,7 +182,7 @@ export function Restore({
                   <Button variant="outline" disabled={!!busy} onClick={() => setPlan(undefined)}>
                     Geri dön
                   </Button>
-                  <Button disabled={!!busy || (plan.superuser && !confirmed)} onClick={approve}>
+                  <Button disabled={!!busy || needsApproval} onClick={approve}>
                     {busy ? <Spinner /> : <ArrowRight />}
                     {busy || "Onayla ve hedefe yükle"}
                   </Button>
@@ -214,24 +248,6 @@ export function Restore({
                 Yalnızca yapı
                 <Switch checked={structure} onCheckedChange={setStructure} />
               </label>
-              {hasFunctions && (
-                <div className="privilege-warning">
-                  <strong>Özel fonksiyon bağımlılığı</strong>
-                  <p>
-                    Bu tablo özel bir fonksiyona bağlı. Kopyada bu fonksiyonu kullanan CHECK kuralları yeni
-                    veya değiştirilen satırları denetlemez. Diğer CHECK kuralları korunur.
-                  </p>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={omitChecks}
-                      disabled={!!busy}
-                      onChange={(e) => setOmitChecks(e.currentTarget.checked)}
-                    />
-                    Yalnızca özel fonksiyonlara bağlı CHECK kısıtlarının kopyadan çıkarılmasını onaylıyorum.
-                  </label>
-                </div>
-              )}
               {links && (
                 <div className="privilege-warning">
                   <strong>Bağımsız tablo kopyası</strong>

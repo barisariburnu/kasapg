@@ -67,8 +67,7 @@ def inspect(path):
     schemas, tables, data, extensions = {}, {}, {}, []
     unsupported = []
     links = defaultdict(lambda: {"foreign_keys": 0, "triggers": 0})
-    graph, deps = toc_graph(toc)
-    functions = {key for key, text in graph.items() if text.startswith("FUNCTION ")}
+    graph, _ = toc_graph(toc)
     for key, text in graph.items():
         parts = text.split()
         if text.startswith("SCHEMA - "):
@@ -98,8 +97,7 @@ def inspect(path):
             group[pair] = key
             schemas.setdefault(pair[0], "schema-" + pair[0])
     entries = [dict(id=ident, name=s, tables=[
-        dict(id=tid, name=t, data_id=data.get((s, t)), links=links.get((s, t)),
-             function_dependencies=len(deps[tid] & functions))
+        dict(id=tid, name=t, data_id=data.get((s, t)), links=links.get((s, t)))
         for (ns, t), tid in tables.items() if ns == s]) for s, ident in sorted(schemas.items())]
     return dict(database=fields.get("dbname"), version=fields.get("Dumped from database version"),
                 dump_version=fields.get("Dumped by pg_dump version"), compression=fields.get("Compression"),
@@ -205,21 +203,13 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def table_definition(path, work, schema, table, standalone, omit_function_checks):
+def table_definition(entries, deps, schema, table, standalone):
     """Keep archive order. Follow ownership edges, never all reverse dependencies."""
     ident = table["id"]
     name = identifier(table["name"])
-    entries, deps = toc_graph(run("pg_restore", ["--list", "--verbose", path]))
     if not entries.get(ident, "").startswith(f"TABLE {schema} {name} "):
         raise Problem("Tablo tanımı katalogla eşleşmiyor.")
-    functions = {key for key in deps[ident] if entries.get(key, "").startswith("FUNCTION ")}
-    if len(functions) != table["function_dependencies"]:
-        raise Problem("Fonksiyon bağımlılıkları değişti. Kataloğu yeniden açın.")
-    if functions and not omit_function_checks:
-        raise Problem("Özel fonksiyonlara bağlı CHECK kısıtlarını dışlamak için açık onay gerekiyor.")
-    if any(not entries[key].startswith(f"FUNCTION {schema} ") for key in functions):
-        raise Problem("Başka şemadaki fonksiyona bağlı tablolar için bağımlılık incelemesi gerekiyor.")
-    selected = {ident, *functions}
+    selected = {ident}
     sequences = set()
     omitted = {"foreign_keys": 0, "triggers": 0}
     for key, text in entries.items():
@@ -244,46 +234,125 @@ def table_definition(path, work, schema, table, standalone, omit_function_checks
     for key, text in entries.items():
         if text.startswith(("SEQUENCE OWNED BY ", "COMMENT ")) and deps[key] & sequences:
             selected.add(key)
-    # pg_restore accepts numeric dump IDs. Never copy object names into control files.
+    return selected, omitted
+
+
+def definitions(path, work, schema, table, standalone):
+    """Follow function edges from every selected definition, including indexes and defaults."""
+    entries, deps = toc_graph(run("pg_restore", ["--list", "--verbose", path]))
+    if table:
+        selected, omitted = table_definition(entries, deps, schema, table, standalone)
+    else:
+        if standalone:
+            raise Problem("Bağımsız kopya yalnızca tek tablo için kullanılabilir.")
+        scoped, _ = toc_graph(run("pg_restore", ["--list", "--schema", schema, path]))
+        selected, omitted = set(scoped), None
+    pending = list(selected)
+    while pending:
+        key = pending.pop()
+        for dep in deps[key] - selected:
+            if entries.get(dep, "").startswith("FUNCTION "):
+                selected.add(dep)
+                pending.append(dep)
+    functions = [entries[k] for k in selected if entries[k].startswith("FUNCTION ")]
+    namespaces = {identifier(f.split()[1]) for f in functions}
     manifest = work / "definition.list"
-    manifest.write_text("".join(f"{key};\n" for key in entries if key in selected), encoding="ascii")
-    return manifest, omitted
+    manifest.write_text("".join(f"{k};\n" for k in entries if k in selected), encoding="ascii")
+    return manifest, omitted, namespaces, len(functions)
 
 
-def detach_function_checks(conn, schema, table):
-    """Only in a disposable, still empty staging DB. Never edit archived SQL."""
-    # A function dependency might be a generated column or a default. Only
-    # validated CHECK dependencies can be detached, before loading any rows.
+def routines(conn, namespaces, renamed=()):
+    """Return only non-extension routines and validate the executable scope."""
     rows = conn.execute("""
-        SELECT p.oid, p.proname, con.conname
+        SELECT n.nspname, p.proname, pg_catalog.oidvectortypes(p.proargtypes),
+               l.lanname, p.prosecdef, p.prokind, p.prosrc, p.proconfig, p.oid
         FROM pg_catalog.pg_proc p
         JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
-        LEFT JOIN pg_catalog.pg_depend dep ON dep.refclassid='pg_proc'::regclass
-            AND dep.refobjid=p.oid AND dep.classid='pg_constraint'::regclass
-        LEFT JOIN pg_catalog.pg_constraint con ON con.oid=dep.objid AND con.contype='c'
-            AND con.conrelid=(SELECT oid FROM pg_catalog.pg_class
-                               WHERE relnamespace=n.oid AND relname=%s)
-        WHERE n.nspname=%s AND NOT EXISTS (
-            SELECT 1 FROM pg_catalog.pg_depend ext WHERE ext.classid='pg_proc'::regclass
-            AND ext.objid=p.oid AND ext.deptype='e')
-    """, (table["name"], schema)).fetchall()
-    functions = {oid: name for oid, name, _ in rows}
-    checks = {check for _, _, check in rows if check is not None}
-    linked = {oid for oid, _, check in rows if check is not None}
-    if (not checks or len(functions) != table["function_dependencies"]
-            or linked != functions.keys() or len(set(functions.values())) != len(functions)):
-        raise Problem("Özel fonksiyon bağımlılığı yalnızca CHECK kısıtlarıyla sınırlı değil. Aktarım durduruldu.")
-    try:
-        with conn.transaction():
-            for name in sorted(checks):
-                conn.execute(sql.SQL("ALTER TABLE {} DROP CONSTRAINT {} RESTRICT").format(
-                    sql.Identifier(schema, table["name"]), sql.Identifier(name)))
-            for name in functions.values():
-                # RESTRICT also catches a routine shared by a CHECK and a default.
-                conn.execute(sql.SQL("DROP FUNCTION {} RESTRICT").format(sql.Identifier(schema, name)))
-    except psycopg.Error:
-        raise Problem("CHECK dışında fonksiyon bağımlılığı veya belirsiz fonksiyon adı var. Aktarım durduruldu.") from None
-    return len(checks)
+        JOIN pg_catalog.pg_language l ON l.oid=p.prolang
+        WHERE n.nspname=ANY(%s) AND NOT EXISTS (
+            SELECT 1 FROM pg_catalog.pg_depend e WHERE e.classid='pg_catalog.pg_proc'::regclass
+            AND e.objid=p.oid AND e.deptype='e')
+        ORDER BY 1,2,3
+    """, (sorted(namespaces),)).fetchall()
+    result = []
+    for ns, name, args, language, definer, kind, body, settings, oid in rows:
+        if definer or kind != "f" or language not in ("sql", "plpgsql"):
+            raise Problem("Yalnızca SQL ve PL/pgSQL fonksiyonları desteklenir. SECURITY DEFINER aktarılamaz.")
+        for old in renamed:
+            if (re.search(r'(?<![\w$])"?' + re.escape(old) + r'"?\s*\.', body, re.I)
+                    or any(v.startswith("search_path=") and old.lower() in v.lower() for v in settings or [])):
+                raise Problem("Fonksiyon eski şema adına başvuruyor. Kaynak şema adını koruyun.")
+        result.append((ns, identifier(name), args, oid))
+    return result
+
+
+def move_functions(conn, functions, src, dst):
+    for ns, name, _, oid in functions:
+        if ns != src:
+            continue
+        types = conn.execute("""
+            SELECT n.nspname, t.typname FROM pg_catalog.pg_proc p
+            CROSS JOIN LATERAL unnest(p.proargtypes) WITH ORDINALITY a(type_id, pos)
+            JOIN pg_catalog.pg_type t ON t.oid=a.type_id
+            JOIN pg_catalog.pg_namespace n ON n.oid=t.typnamespace
+            WHERE p.oid=%s ORDER BY a.pos
+        """, (oid,)).fetchall()
+        conn.execute(sql.SQL("ALTER FUNCTION {}({}) SET SCHEMA {}").format(
+            sql.Identifier(src, name), sql.SQL(", ").join(sql.Identifier(*row) for row in types),
+            sql.Identifier(dst)))
+
+
+def function_targets(db, functions, dst, existing):
+    """Refuse collisions, including overloads that could change call resolution."""
+    present = {dst} if existing else set()
+    extra = {ns for ns, _, _, _ in functions} - {dst}
+    if extra or (existing and functions):
+        with target_connection(db) as conn:
+            for ns in sorted(extra):
+                row = conn.execute("SELECT has_schema_privilege(oid,'CREATE') FROM pg_catalog.pg_namespace "
+                                   "WHERE nspname=%s", (ns,)).fetchone()
+                if row:
+                    if not row[0]:
+                        raise Problem("Bağımlı fonksiyonun şemasında oluşturma yetkisi yok.")
+                    present.add(ns)
+                elif not conn.execute("SELECT has_database_privilege(current_database(),'CREATE')").fetchone()[0]:
+                    raise Problem("Bağımlı fonksiyon için şema oluşturma yetkisi yok.")
+            for ns, name, _, _ in functions:
+                if ns in present and conn.execute(
+                        "SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace "
+                        "WHERE n.nspname=%s AND p.proname=%s", (ns, name)).fetchone():
+                    raise Problem("Hedefte aynı adlı fonksiyon zaten var. Mevcut tanımın üzerine yazılamaz.")
+    return present
+
+
+def package_scope(conn, work, tmp, package, dst, dest, functions, present):
+    # A table-only pg_dump would silently lose functions. This database contains
+    # only the selected definitions. Exclude extension-owned relations explicitly.
+    namespaces = {dst} | {ns for ns, _, _, _ in functions}
+    if dest and not functions:
+        scope = ["-t", sql.Identifier(dst, dest).as_string(conn)]
+    else:
+        scope = [arg for ns in sorted(namespaces) for arg in ("-n", sql.Identifier(ns).as_string(conn))]
+        for ns, rel in conn.execute("""
+            SELECT n.nspname, c.relname FROM pg_catalog.pg_class c
+            JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+            JOIN pg_catalog.pg_depend d ON d.classid='pg_catalog.pg_class'::regclass AND d.objid=c.oid
+            WHERE n.nspname=ANY(%s) AND d.deptype='e' AND c.relkind IN ('r','p','f','m','S')
+        """, (sorted(namespaces),)):
+            scope += ["--exclude-table", sql.Identifier(ns, rel).as_string(conn)]
+    run("pg_dump", ["-Fc", *OPTIONS, *scope, "--file", package], tmp)
+    # The same numeric list controls rehearsal and the final reviewed SQL.
+    entries, _ = toc_graph(run("pg_restore", ["--list", package]))
+    listing = work / "package.list"
+    include = []
+    for key, text in entries.items():
+        if text.startswith("SCHEMA - ") and text.split()[2] in present:
+            continue
+        if text.startswith("COMMENT - SCHEMA ") and text.split()[3] in present:
+            continue
+        include.append(key + ";\n")
+    listing.write_text("".join(include), encoding="ascii")
+    return ["--use-list", listing]
 
 
 def prepare(path, cat, params, work, stage_dsn, target_dsn):
@@ -306,15 +375,11 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
     superuser, existing, installed = precheck(target, dst, dest)
     args = ["--exit-on-error", *OPTIONS]
     package = work / "approved.dump"
-    omitted = None
-    if table:
-        definition, omitted = table_definition(path, work, src, table, params.get("standalone") is True,
-                                               params.get("omit_function_checks") is True)
-        schema_filter = ["--use-list", definition]
-    else:
-        if params.get("standalone") or params.get("omit_function_checks"):
-            raise Problem("Bağımsız kopya yalnızca tek tablo için kullanılabilir.")
-        schema_filter = ["--schema", src]
+    definition, omitted, namespaces, expected_functions = definitions(
+        path, work, src, table, params.get("standalone") is True)
+    if src != dst and dst in namespaces:
+        raise Problem("Hedef şema, bağımlı bir fonksiyonun şemasıyla çakışıyor.")
+    schema_filter = ["--use-list", definition]
     ids = [t["data_id"] for t in selected]
     gis = "postgis" in cat["extensions"]
     if src in ("tiger", "tiger_data", "topology") or dst in ("tiger", "tiger_data", "topology"):
@@ -323,11 +388,12 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
         with connect(tmp) as c:
             if gis:
                 c.execute("CREATE EXTENSION postgis")
-            if src != "public":
-                c.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(src)))
-            run("pg_restore", [*args, *schema_filter, *([] if table else ["--strict-names"]), "--section=pre-data", path], tmp)
-            if table and table["function_dependencies"]:
-                omitted["function_checks"] = detach_function_checks(c, src, table)
+            for ns in sorted(({src} | namespaces) - {"public"}):
+                c.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(ns)))
+            run("pg_restore", [*args, *schema_filter, "--section=pre-data", path], tmp)
+            functions = routines(c, namespaces | {src}, [src] if src != dst else [])
+            if len(functions) != expected_functions:
+                raise Problem("Fonksiyon tanımları seçimle eşleşmiyor.")
             bad = c.execute("""
                 SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid
                 WHERE n.nspname=%s AND (c.relispartition OR c.relkind IN ('p','m','f') OR c.relrowsecurity)
@@ -365,26 +431,27 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
                 run("pg_restore", [*args, "--data-only", "--use-list", selection, path], tmp)
             # The pre-data pass already validated the schema. Tables may have no post-data.
             run("pg_restore", [*args, *schema_filter, "--section=post-data", path], tmp)
-            if c.execute("SELECT 1 FROM pg_proc p JOIN pg_namespace n ON p.pronamespace=n.oid "
-                         "WHERE n.nspname=%s AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE "
-                         "d.classid='pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e')", (src,)).fetchone():
-                raise Problem("Şemadaki fonksiyonlar için bağımlılık incelemesi gerekiyor.")
             if table:
                 old = identifier(table["name"])
                 if src != dst:
                     if dst != "public":
                         c.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(dst)))
+                    move_functions(c, functions, src, dst)
                     c.execute(sql.SQL("ALTER TABLE {} SET SCHEMA {}").format(sql.Identifier(src, old), sql.Identifier(dst)))
                 if old != dest:
                     c.execute(sql.SQL("ALTER TABLE {} RENAME TO {}").format(sql.Identifier(dst, old), sql.Identifier(dest)))
-                scope = ["-t", sql.Identifier(dst, dest).as_string(c)]
             else:
                 if src != dst:
                     c.execute(sql.SQL("ALTER SCHEMA {} RENAME TO {}").format(sql.Identifier(src), sql.Identifier(dst)))
-                scope = ["-n", sql.Identifier(dst).as_string(c)]
             names = [dest] if table else [t["name"] for t in selected]
             expected = counts(c, dst, names)
-            run("pg_dump", ["-Fc", *OPTIONS, *scope, "--file", package], tmp)
+            function_schemas = (namespaces - {src}) | {dst}
+            functions = routines(c, function_schemas)
+            if len(functions) != expected_functions:
+                raise Problem("Paketin fonksiyon kapsamı seçimle eşleşmiyor.")
+            present = function_targets(target, functions, dst, existing)
+            package_filter = package_scope(c, work, tmp, package, dst, dest, functions, present)
+            signatures = [f"{ns}.{name}({types})" for ns, name, types, _ in functions]
     manifest = inspect(package)
     actual = {(s["name"], t["name"]) for s in manifest["schemas"] for t in s["tables"]}
     if actual != {(dst, name) for name in names}:
@@ -396,9 +463,12 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
             with connect(trial) as c:
                 if with_postgis:
                     c.execute("CREATE EXTENSION postgis")
-                if table and dst != "public":
-                    c.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(dst)))
-                run("pg_restore", [*args, "--single-transaction", package], trial)
+                for ns in sorted((present | ({dst} if table and not functions else set())) - {"public"}):
+                    c.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(ns)))
+                run("pg_restore", [*args, *package_filter, "--single-transaction", package], trial)
+                verified = routines(c, function_schemas)
+                if [r[:3] for r in verified] != [r[:3] for r in functions]:
+                    raise Problem("Prova fonksiyonları paketle eşleşmiyor.")
                 if counts(c, dst, names) != expected:
                     raise Problem("Prova satır sayıları uyuşmuyor.")
 
@@ -416,13 +486,17 @@ def prepare(path, cat, params, work, stage_dsn, target_dsn):
         raise Problem("Bu seçim PostGIS gerektiriyor. Hedef veritabanında PostGIS’i etkinleştirin "
                       "veya PostGIS etkin bir hedef seçip provayı tekrarlayın. Hedefe yazılmadı.") from None
     script = work / "restore.sql"
-    run("pg_restore", [*OPTIONS, "--file", script, package])
-    return dict(rows=expected, existing=existing, schema=dst, table=dest, omitted=omitted,
+    run("pg_restore", [*OPTIONS, *package_filter, "--file", script, package])
+    return dict(rows=expected, existing=existing, schema=dst, table=dest, omitted=omitted, functions=signatures,
+                new_schemas=sorted(function_schemas - present),
+                function_names=sorted({(ns, name) for ns, name, _, _ in functions}),
                 superuser=superuser, user=target["user"],
                 database=target["dbname"], host=target["host"], sha256=digest(script))
 
 
-def apply(plan, work, target_dsn, *, confirm_superuser=False):
+def apply(plan, work, target_dsn, *, confirm_superuser=False, confirm_functions=False):
+    if plan.get("functions") and confirm_functions is not True:
+        raise Problem("Fonksiyon aktarımı için açık onay gerekiyor.")
     if plan["superuser"] and confirm_superuser is not True:
         raise Problem("Süper kullanıcı ile aktarım için açık onay gerekiyor.")
     db = profile(target_dsn)
@@ -442,7 +516,13 @@ def apply(plan, work, target_dsn, *, confirm_superuser=False):
         # Recheck on the actual psql session, before the first DDL statement.
         start += sql.SQL("SELECT 1 / ((current_user = {} AND current_setting('is_superuser')::bool = {})::int);\n").format(
             sql.Literal(plan["user"]), sql.Literal(superuser)).as_string(c)
-        if table and not exists:
+        for ns, name in plan["function_names"]:
+            start += sql.SQL(
+                "SELECT 1 / (NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p "
+                "JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace "
+                "WHERE n.nspname={} AND p.proname={}))::int;\n"
+            ).format(sql.Literal(ns), sql.Literal(name)).as_string(c)
+        if table and not exists and not plan["functions"]:
             start += sql.SQL("CREATE SCHEMA {};\n").format(sql.Identifier(schema)).as_string(c)
         guards.write_text(start, encoding="utf8")
         verify.write_text("\n".join(sql.SQL("SELECT 1 / ((SELECT count(*) FROM {}) = {})::int;").format(

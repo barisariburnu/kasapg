@@ -12,5 +12,5 @@ The current main branch is the maintenance target for this pilot. There is no gu
 - Keep the UI on loopback. Use an authenticated SSH tunnel or an access-controlled HTTPS gateway. Block remote first enrollment and suppress logs containing plan tokens.
 - Mount only the required backup and secret directories read-only. Protect the profile store and its encryption key separately. Keep keys out of the repository, terminal history and agent conversations.
 - Prefer a dedicated destination role with only the privileges needed to create new objects. Verify server certificates. Never downgrade TLS automatically. Superuser transfers require separate explicit confirmation.
-- Review the destination and omissions before each transfer. A standalone copy may lack triggers and foreign keys. A successful rehearsal does not prove every runtime dependency works.
+- Review the destination, new schemas, function signatures and omissions before each transfer. Explicit function approval authorizes running code from the archive with the destination role’s privileges. A standalone copy may lack triggers and foreign keys. A successful rehearsal does not prove every runtime dependency works.
 - Stop on a target collision. After a connection interruption, verify the destination state before retrying.
